@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       strategy:
-        description: '运行策略 (all / etf / whitehorse / t_trade)'
+        description: '运行策略 (all / etf / whitehorse / t_trade / style_rotation)'
         required: false
         default: 'all'
         type: choice
@@ -14,6 +14,7 @@ on:
           - etf
           - whitehorse
           - t_trade
+          - style_rotation
       date:
         description: '查询日期 YYYY-MM-DD（留空=今天）'
         required: false
@@ -82,7 +83,19 @@ jobs:
         fi
         python scripts/quantum_t_trade.py --once --no-publish $DATE_ARG
 
-    # 7. 自动提交并推送到 GitHub 仓库
+    # 7. 执行创业板 / 红利低波 比值轮动策略
+    - name: Run Style Rotation Model
+      if: ${{ github.event.inputs.strategy == '' || github.event.inputs.strategy == 'all' || github.event.inputs.strategy == 'style_rotation' }}
+      env:
+        DINGTALK_TOKEN: ${{ secrets.DINGTALK_TOKEN }}
+      run: |
+        DATE_ARG=""
+        if [ -n "${{ github.event.inputs.date }}" ]; then
+          DATE_ARG="--date ${{ github.event.inputs.date }}"
+        fi
+        python scripts/quantum_style_rotation.py --once --no-publish $DATE_ARG
+
+    # 8. 自动提交并推送到 GitHub 仓库
     - name: Commit and Push Data
       run: |
         git config --global user.name 'github-actions[bot]'

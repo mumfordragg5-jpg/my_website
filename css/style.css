@@ -101,7 +101,7 @@ img { max-width: 100%; height: auto; }
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 24px;
+  gap: 20px;
   list-style: none;
 }
 
@@ -111,6 +111,7 @@ img { max-width: 100%; height: auto; }
   font-weight: 500;
   padding: 6px 0;
   position: relative;
+  white-space: nowrap;
 }
 
 .nav-links a::after {
