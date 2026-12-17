@@ -798,7 +798,13 @@ def compute_ratio_rotation_core(
 
     near_low = (not (latest_ratio < low_th)) and (latest_ratio <= low_th * (1.0 + near_pct / 100.0))
     near_high = (not (latest_ratio > high_th)) and (latest_ratio >= high_th * (1.0 - near_pct / 100.0))
-    near_signal = near_low or near_high
+    # 仅当逼近「反向切换阈值」时才计为有效临近预警，避免已持仓一侧反复震荡误报
+    if holding == high_etf_code:
+        near_signal = near_low
+    elif holding == low_etf_code:
+        near_signal = near_high
+    else:
+        near_signal = near_low or near_high
 
     last_trigger = switches[-1] if switches else None
     num_name = ASSET_META[num_code]["name"]
@@ -1297,9 +1303,11 @@ def build_dingtalk_message(payload: Dict[str, Any]) -> Optional[Tuple[str, str]]
             "### 2️⃣ 国证成长100(980080) ÷ 国证价值100(980081)",
             f"- **当前比值 x₂**：`{cni_def['ratio']:.4f}`（倒数价值/成长 `{cni_def['reciprocal_ratio']:.4f}`）",
             f"- **当前区间**：{cni_def['zone_label']} | **推荐持仓**：**{cni_def['holding_name']} ({cni_def['holding_code']})**",
-            f"- **均衡最优阈值**：`< {th2['low']:.2f}` 买 `159259` | `> {th2['high']:.2f}` 买 `159263`",
+            f"- **距 {th2['low']:.2f} (买159259)**：成长100需跌破 `{th2['num_trigger_low']:.2f}`（`{th2['pct_to_low']:+.2f}%`）",
+            f"- **距 {th2['high']:.2f} (买159263)**：成长100需涨破 `{th2['num_trigger_high']:.2f}`（`{th2['pct_to_high']:+.2f}%`）",
         ])
 
+    lines.extend(["", "---", "*本通知由 Quantum 风格比值轮动策略自动生成*"])
     return title, "\n".join(lines) + "\n"
 
 
