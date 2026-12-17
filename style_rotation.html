@@ -352,6 +352,92 @@
       color: var(--text-primary);
       font-size: 0.86em;
     }
+
+    /* 策略二分隔与预设切换样式 */
+    .strategy-divider {
+      border: none;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, var(--border) 15%, var(--accent) 50%, var(--border) 85%, transparent);
+      margin: 56px 0 44px;
+      opacity: 0.7;
+    }
+    .etf-hero-sub {
+      text-align: center;
+      margin-bottom: 32px;
+    }
+    .etf-hero-sub .etf-hero-title {
+      font-size: 2.05rem;
+    }
+    .preset-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 20px;
+      margin-bottom: 24px;
+      box-shadow: var(--shadow-sm);
+    }
+    .preset-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+    .preset-pill {
+      background: var(--bg-primary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 14px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-secondary);
+      cursor: pointer;
+      font-family: inherit;
+      transition: all var(--transition);
+    }
+    .preset-pill:hover { border-color: var(--accent); color: var(--accent); }
+    .preset-pill.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #fff;
+    }
+    .preset-desc-hint {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+    .reciprocal-chip {
+      display: inline-block;
+      margin-top: 6px;
+      font-size: 0.78rem;
+      font-family: monospace;
+      color: var(--text-secondary);
+      background: var(--bg-primary);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 9px;
+    }
+    .opt-badge-rec {
+      display: inline-block;
+      background: rgba(7, 193, 96, 0.14);
+      color: #07c160;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 4px;
+      margin-left: 6px;
+    }
+    .etf-live-note {
+      background: var(--accent-light);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      margin-bottom: 28px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
   </style>
 </head>
 <body>
@@ -569,12 +655,249 @@
 
     <!-- 策略规则说明 -->
     <div class="rules-box">
-      <h3>📖 策略核心逻辑说明</h3>
+      <h3>📖 策略一核心逻辑说明（创红轮动）</h3>
       <ul>
         <li><strong>核心比值定义</strong>：每日跟踪 <code>x = 创业板指(399006) / 中证红利低波全收益(H30269)</code>，衡量高估值成长风格与高股息防守风格的相对强弱周期。</li>
         <li><strong>极度低估信号（成长接管）</strong>：当 <code>x &lt; 0.19</code> 时，说明创业板相对红利低波极度超跌，策略发出 <strong>全仓买入创业板指数 ETF（推荐 159915）</strong> 指令。</li>
         <li><strong>极度过热信号（红利防守）</strong>：当 <code>x &gt; 0.34</code> 时，说明创业板相对红利低波阶段性过热，策略发出 <strong>全仓买入红利低波指数 ETF（推荐 512890）</strong> 指令。</li>
         <li><strong>缓冲持有区（避免频繁磨损）</strong>：当 <code>0.19 ≤ x ≤ 0.34</code> 时，沿用最近一次触发的持仓方向保持不动，彻底过滤震荡市无效换手。</li>
+      </ul>
+    </div>
+
+    <!-- ════════════════════════════════════════════════════════════════════ -->
+    <!-- 策略二：国证成长100 vs 国证价值100 最优比例寻优与轮动看板               -->
+    <!-- ════════════════════════════════════════════════════════════════════ -->
+    <hr class="strategy-divider" id="cni-section">
+
+    <div class="etf-hero-sub">
+      <div class="hero-badge">CNI Style Rotation · 14年回测参数寻优</div>
+      <h2 class="etf-hero-title">国证成长100 vs 国证价值100</h2>
+      <p class="etf-hero-subtitle">
+        基于 2012 年底以来 3390 个交易日历史寻优：追踪 <strong>x₂ = 国证成长100 (980080) ÷ 国证价值100 (980081)</strong>，择机全仓买卖 <strong>成长 ETF 易方达 (159259)</strong> 与 <strong>价值 ETF 易方达 (159263)</strong>。
+      </p>
+    </div>
+
+    <!-- 比例方案切换条 -->
+    <div class="preset-bar">
+      <div class="preset-pills" id="cniPresetPills">
+        <button class="preset-pill active" data-preset="balanced">🥇 均衡风控最优 [1.50, 1.85]</button>
+        <button class="preset-pill" data-preset="low_freq">🏆 极低频高收益 [1.35, 2.60]</button>
+        <button class="preset-pill" data-preset="conservative">🛡️ 低换手稳健 [1.35, 1.90]</button>
+      </div>
+      <div class="preset-desc-hint" id="cniPresetDesc">兼顾高复利与大幅降回撤，Calmar 风险收益比全场第一</div>
+    </div>
+
+    <!-- 策略二核心双卡片 -->
+    <div class="sr-dashboard">
+      <div class="etf-card" id="cniDecisionCard">
+        <div class="signal-status-box">
+          <span class="signal-badge signal-empty">加载中...</span>
+        </div>
+        <p class="signal-desc-text">正在读取国证成长100 / 价值100策略决策...</p>
+      </div>
+
+      <div class="etf-card" id="cniRatioCard">
+        <div class="ratio-header">
+          <div>
+            <div style="font-size:0.78rem;color:var(--text-muted);font-weight:600;white-space:nowrap;">比值 x₂ = 980080 ÷ 980081</div>
+            <div class="ratio-big-num" id="cniRatioValue">--</div>
+            <div class="ratio-formula" id="cniRatioFormula">-- ÷ --</div>
+            <div class="reciprocal-chip" id="cniReciprocalChip">等价 价值100 ÷ 成长100 = --</div>
+          </div>
+          <span class="ratio-rank-chip" id="cniRatioPercentile">历史分位 --</span>
+        </div>
+
+        <div class="gauge-wrap">
+          <div class="gauge-labels-top">
+            <span>买 159259 (成长)</span>
+            <span>缓冲持有区</span>
+            <span>买 159263 (价值)</span>
+          </div>
+          <div class="gauge-track" id="cniGaugeTrack">
+            <div class="gauge-seg-cyb" id="cniSegCyb" style="width: 27%;"></div>
+            <div class="gauge-seg-mid" id="cniSegMid" style="width: 15%;"></div>
+            <div class="gauge-seg-hl" id="cniSegHl" style="width: 58%;"></div>
+            <div class="gauge-tick" id="cniTickLow" style="left: 27%;"><span class="gauge-tick-label" id="cniTickLowLabel">1.50</span></div>
+            <div class="gauge-tick" id="cniTickHigh" style="left: 42%;"><span class="gauge-tick-label" id="cniTickHighLabel">1.85</span></div>
+            <div class="gauge-pointer" id="cniGaugePointer" style="left: 50%;"></div>
+          </div>
+        </div>
+
+        <div class="perf-grid">
+          <div class="perf-item">
+            <div class="perf-item-title" id="cniDistLowTitle">距全仓买 159259</div>
+            <div class="perf-item-val" id="cniDistLowPct" style="color:#07c160;">--</div>
+            <div class="perf-item-sub" id="cniDistLowDesc">--</div>
+          </div>
+          <div class="perf-item">
+            <div class="perf-item-title" id="cniDistHighTitle">距全仓买 159263</div>
+            <div class="perf-item-val" id="cniDistHighPct" style="color:var(--accent);">--</div>
+            <div class="perf-item-sub" id="cniDistHighDesc">--</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 策略二 14 年指数回测绩效条 -->
+    <div class="bt-stats-grid">
+      <div class="bt-stat-card">
+        <div class="bt-stat-label">14年轮动累计收益 (指数)</div>
+        <div class="bt-stat-value" id="cniBtTotalReturn" style="color:#07c160;">--</div>
+        <div class="bt-stat-sub" id="cniBtDateRange">2012-12-31 起无前视回测</div>
+      </div>
+      <div class="bt-stat-card">
+        <div class="bt-stat-label">年化复利 (CAGR)</div>
+        <div class="bt-stat-value" id="cniBtCagr" style="color:var(--accent);">--</div>
+        <div class="bt-stat-sub" id="cniBtSharpe">夏普 -- · Calmar --</div>
+      </div>
+      <div class="bt-stat-card">
+        <div class="bt-stat-label">区间最大回撤</div>
+        <div class="bt-stat-value" id="cniBtMaxDd" style="color:#e03c3c;">--</div>
+        <div class="bt-stat-sub" id="cniBtSwitchCount">区间调仓 -- 次</div>
+      </div>
+      <div class="bt-stat-card">
+        <div class="bt-stat-label">同期纯持有 成长100</div>
+        <div class="bt-stat-value" id="cniBtGroBench">--</div>
+        <div class="bt-stat-sub">980080 买入并持有</div>
+      </div>
+      <div class="bt-stat-card">
+        <div class="bt-stat-label">同期纯持有 价值100</div>
+        <div class="bt-stat-value" id="cniBtValBench">--</div>
+        <div class="bt-stat-sub">980081 买入并持有</div>
+      </div>
+    </div>
+
+    <div class="etf-live-note" id="cniEtfLiveNote">
+      <span>📌 <strong>ETF 实盘上市期参考：</strong>159263（价值ETF易方达，2025-07-08 上市）与 159259（成长ETF易方达，2025-08-28 上市）重叠期真实净值对比加载中...</span>
+    </div>
+
+    <!-- 最优比例寻优对比表 -->
+    <div class="rankings-panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">🔬 最优比例寻优对比榜 (2012-12-31 ~ 今日)</h2>
+          <span class="panel-subtitle">综合累计收益、最大回撤、Calmar 风险收益比与调仓次数，回答“哪个比例效果最好”</span>
+        </div>
+      </div>
+      <div class="table-container">
+        <table class="rank-table">
+          <thead>
+            <tr>
+              <th>方案定位</th>
+              <th style="text-align:center">成长/价值 阈值</th>
+              <th style="text-align:center">等价 价值/成长</th>
+              <th style="text-align:right">累计收益</th>
+              <th style="text-align:right">年化 CAGR</th>
+              <th style="text-align:right">最大回撤</th>
+              <th style="text-align:right">夏普</th>
+              <th style="text-align:right">Calmar</th>
+              <th style="text-align:center">调仓次数</th>
+              <th style="text-align:center">当前建议</th>
+            </tr>
+          </thead>
+          <tbody id="cniOptTableBody">
+            <tr><td colspan="10" style="text-align:center;padding:32px;color:var(--text-muted);">正在加载寻优排行榜...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 策略二历史比值走势图 -->
+    <div class="rankings-panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">📈 国证成长100 / 国证价值100 比值 (x₂) 14年走势</h2>
+          <span class="panel-subtitle" id="cniChartSubtitle">虚线随所选方案动态切换：&lt; 1.50 全仓 159259，&gt; 1.85 全仓 159263</span>
+        </div>
+        <div class="panel-filters" id="cniChartRangeFilters">
+          <button class="filter-btn" data-range="3m">近3月</button>
+          <button class="filter-btn" data-range="1y">近1年</button>
+          <button class="filter-btn" data-range="3y">近3年</button>
+          <button class="filter-btn active" data-range="all">全部历史</button>
+        </div>
+      </div>
+      <div class="chart-box">
+        <div class="chart-canvas-wrap">
+          <canvas id="cniRatioChart"></canvas>
+          <div class="chart-tooltip" id="cniChartTooltip"></div>
+        </div>
+        <div class="chart-legend">
+          <span class="legend-item"><span class="legend-swatch" style="background:#e85d3a;"></span>比值 x₂ = 980080 / 980081</span>
+          <span class="legend-item"><span class="legend-swatch" style="border-top:2px dashed #07c160;"></span>买入成长阈值 (159259)</span>
+          <span class="legend-item"><span class="legend-swatch" style="border-top:2px dashed #e03c3c;"></span>买入价值阈值 (159263)</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#07c160; width:8px; height:8px; border-radius:50%;"></span>切换至 159259</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#e03c3c; width:8px; height:8px; border-radius:50%;"></span>切换至 159263</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- 策略二标的行情看板 -->
+    <div class="rankings-panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">🎯 国证100 指数与易方达 ETF 实时看板</h2>
+          <span class="panel-subtitle">国证成长100 (980080) · 国证价值100 (980081) · 成长ETF易方达 (159259) · 价值ETF易方达 (159263)</span>
+        </div>
+      </div>
+      <div class="table-container">
+        <table class="rank-table">
+          <thead>
+            <tr>
+              <th>代码</th>
+              <th>名称</th>
+              <th>策略角色</th>
+              <th style="text-align:right">最新点位 / 净值</th>
+              <th style="text-align:right">今日涨跌</th>
+              <th style="text-align:right">5日涨跌</th>
+              <th style="text-align:right">20日涨跌</th>
+              <th style="text-align:right">60日涨跌</th>
+              <th style="text-align:right">52周区间</th>
+              <th style="text-align:center">状态 / 触发点位参考</th>
+            </tr>
+          </thead>
+          <tbody id="cniAssetsTableBody">
+            <tr><td colspan="10" style="text-align:center;padding:32px;color:var(--text-muted);">正在加载标的行情...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- 策略二历史调仓记录 -->
+    <div class="rankings-panel">
+      <div class="panel-header">
+        <div>
+          <h2 class="panel-title">📜 国证成价100 历史触发切换记录</h2>
+          <span class="panel-subtitle" id="cniSwitchesSubtitle">按当前选中比例方案统计（2012-12-31 至今）</span>
+        </div>
+      </div>
+      <div class="table-container">
+        <table class="rank-table">
+          <thead>
+            <tr>
+              <th>触发日期</th>
+              <th style="text-align:right">当日比值 x₂</th>
+              <th style="text-align:right">成长100 (980080)</th>
+              <th style="text-align:right">价值100 (980081)</th>
+              <th>策略指令</th>
+              <th style="text-align:right">建仓价 (前复权)</th>
+              <th style="text-align:right">持有期</th>
+              <th style="text-align:right">波段区间收益</th>
+            </tr>
+          </thead>
+          <tbody id="cniSwitchesTableBody">
+            <tr><td colspan="8" style="text-align:center;padding:32px;color:var(--text-muted);">正在加载切换记录...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="rules-box">
+      <h3>📖 策略二寻优结论与交易映射说明</h3>
+      <ul>
+        <li><strong>比例怎么看最顺手？</strong>若按 <code>x₂ = 国证成长100(980080) ÷ 国证价值100(980081)</code>（与上方“创业板÷红利低波”方向一致），均衡风控最优阈值为 <code>[1.50, 1.85]</code>：<code>x₂ &lt; 1.50</code> 买成长 <code>159259</code>，<code>x₂ &gt; 1.85</code> 买价值 <code>159263</code>。</li>
+        <li><strong>若习惯用“价值 ÷ 成长”</strong>：数学上完全等价于 <code>价值100 ÷ 成长100 &lt; 0.5405</code> 时买价值 <code>159263</code>，<code>&gt; 0.6667</code> 时买成长 <code>159259</code>（整数近似 <code>[0.54, 0.65]</code> 在 14 年中同样可取得 <code>+1897%</code> 收益、仅 <code>-39.6%</code> 回撤）。</li>
+        <li><strong>为什么优先推荐 [1.50, 1.85] 而非极端 [1.35, 2.60]？</strong><code>[1.35, 2.60]</code> 虽然 14 年累计收益略高（<code>+2238%</code>），但 2015 年顶部未躲开导致最大回撤达 <code>-56.28%</code>；而 <code>[1.50, 1.85]</code> 成功避开 2015 股灾、2020 泡沫与 2025 年中成长回调，最大回撤收窄至 <code>-38.14%</code>，且 2013–2019 与 2020–2026 前后两半程样本外均跑赢基准，Calmar 风险收益比第一。</li>
+        <li><strong>分红增厚提示</strong>：<code>980080 / 980081</code> 为价格指数，实际交易 <code>159263（价值ETF）</code> 与 <code>159259（成长ETF）</code> 时，价值端因高股息派息往往能获得额外的股息超额收益。</li>
       </ul>
     </div>
   </main>
@@ -601,6 +924,6 @@
   </footer>
 
   <script src="js/main.js?v=3"></script>
-  <script src="js/style_rotation.js?v=1"></script>
+  <script src="js/style_rotation.js?v=2"></script>
 </body>
 </html>
