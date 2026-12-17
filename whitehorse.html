@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>白马股均值回归 | 科技马前卒</title>
-  <meta name="description" content="基于 MA120 均值回归原理，监控 40 只优质白马股的极值偏离，捕捉低吸高抛的胜率拐点。">
+  <meta name="description" content="基于 MA120 均值回归与 MA5 企稳确认原理，监控 35 只精选白马股的分层极值偏离，捕捉低吸高抛的胜率拐点。">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -83,7 +83,7 @@
     <div class="etf-hero">
       <div class="hero-badge">Whitehorse 均值回归监控</div>
       <h1 class="etf-hero-title">耐心等待极值偏离</h1>
-      <p class="etf-hero-subtitle">监控 40 只优质白马股的 MA120 偏离度，在极端恐慌时买入，在极度狂热时卖出。</p>
+      <p class="etf-hero-subtitle">监控 35 只精选白马股的 MA120 偏离与 MA5 企稳拐点，按横盘 / 趋势 / 持有分层阈值低吸高抛。</p>
     </div>
     
     <div style="display:flex; justify-content: space-between; align-items:center; margin-bottom: 24px;">
@@ -97,21 +97,21 @@
 
     <div class="wh-dashboard">
       <div class="etf-card" style="border-left-color: #07c160;">
-        <div class="wh-signal-title"><span>🟢 触发买入 (偏离 > 18%)</span><span id="count-buy" style="background:#07c160;color:#fff;padding:2px 8px;border-radius:12px;font-size:0.8rem;">0</span></div>
+        <div class="wh-signal-title"><span>🟢 触发买入 (到位/企稳)</span><span id="count-buy" style="background:#07c160;color:#fff;padding:2px 8px;border-radius:12px;font-size:0.8rem;">0</span></div>
         <ul class="wh-signal-list" id="list-buy"><li class="wh-signal-item empty-signal">暂无信号</li></ul>
       </div>
       <div class="etf-card" style="border-left-color: #f5a623;">
-        <div class="wh-signal-title"><span>📉 即将到位 (差距 &lt; 3%)</span><span id="count-near" style="background:#f5a623;color:#fff;padding:2px 8px;border-radius:12px;font-size:0.8rem;">0</span></div>
+        <div class="wh-signal-title"><span>📉 即将到位 / 破位待稳</span><span id="count-near" style="background:#f5a623;color:#fff;padding:2px 8px;border-radius:12px;font-size:0.8rem;">0</span></div>
         <ul class="wh-signal-list" id="list-near"><li class="wh-signal-item empty-signal">暂无信号</li></ul>
       </div>
       <div class="etf-card" style="border-left-color: #e03c3c;">
-        <div class="wh-signal-title"><span>🚨 触发卖出 (过热偏离)</span><span id="count-sell" style="background:#e03c3c;color:#fff;padding:2px 8px;border-radius:12px;font-size:0.8rem;">0</span></div>
+        <div class="wh-signal-title"><span>🚨 触发卖出 (全类止盈)</span><span id="count-sell" style="background:#e03c3c;color:#fff;padding:2px 8px;border-radius:12px;font-size:0.8rem;">0</span></div>
         <ul class="wh-signal-list" id="list-sell"><li class="wh-signal-item empty-signal">暂无信号</li></ul>
       </div>
     </div>
 
     <div class="rankings-panel">
-      <div class="panel-header"><h2 class="panel-title">📊 横盘震荡型 <span style="font-size:0.8rem;color:var(--text-muted);font-weight:normal;">(逢低买入，逢高卖出)</span></h2></div>
+      <div class="panel-header"><h2 class="panel-title">📊 横盘震荡型 <span style="font-size:0.8rem;color:var(--text-muted);font-weight:normal;">(买点 0.88/0.78×MA120 需站上MA5 · 卖点 1.12×MA120)</span></h2></div>
       <div class="table-container">
         <table class="rank-table">
           <thead>
@@ -123,7 +123,7 @@
     </div>
 
     <div class="rankings-panel">
-      <div class="panel-header"><h2 class="panel-title">🚀 趋势成长型 <span style="font-size:0.8rem;color:var(--text-muted);font-weight:normal;">(逢低吸筹，波段高抛)</span></h2></div>
+      <div class="panel-header"><h2 class="panel-title">🚀 趋势成长型 <span style="font-size:0.8rem;color:var(--text-muted);font-weight:normal;">(买点 0.90/0.80×MA120 需站上MA5 · 卖点 1.18×MA120)</span></h2></div>
       <div class="table-container">
         <table class="rank-table">
           <thead>
@@ -135,7 +135,7 @@
     </div>
 
     <div class="rankings-panel">
-      <div class="panel-header"><h2 class="panel-title">🛡️ 长期持有型 <span style="font-size:0.8rem;color:var(--text-muted);font-weight:normal;">(高分红底仓，遇极端偏离补仓)</span></h2></div>
+      <div class="panel-header"><h2 class="panel-title">🛡️ 长期持有型 <span style="font-size:0.8rem;color:var(--text-muted);font-weight:normal;">(低波高息 · 买点 0.94/0.88×MA120 · 卖点 1.08×MA120)</span></h2></div>
       <div class="table-container">
         <table class="rank-table">
           <thead>
@@ -164,6 +164,6 @@
   </footer>
 
   <script src="js/main.js?v=3"></script>
-  <script src="js/whitehorse.js?v=8"></script>
+  <script src="js/whitehorse.js?v=9"></script>
 </body>
 </html>

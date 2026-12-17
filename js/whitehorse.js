@@ -16,9 +16,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function getStatusClass(status) {
-    if (status.includes('买入') || status.includes('补仓')) return 'status-buy';
+    if (status.includes('买入') || status.includes('加仓') || status.includes('补仓')) return 'status-buy';
     if (status.includes('卖出')) return 'status-sell';
-    if (status.includes('到位')) return 'status-near';
+    if (status.includes('到位') || status.includes('待稳')) return 'status-near';
     return 'status-normal';
   }
 
@@ -55,6 +55,10 @@ document.addEventListener('DOMContentLoaded', () => {
         </span>` : '';
       const gap = item.gap_pct != null ? Number(item.gap_pct) : 0;
       const stockUrl = getEastMoneyUrl(item.code);
+      const isWaiting = item.status === '破位待稳';
+      const gapSubHtml = isWaiting && item.ma5 != null
+        ? `<div class="wh-stock-gap" style="color: #d97706">破位待稳 · 待破MA5 ${Number(item.ma5).toFixed(2)} (${gap > 0 ? '+' : ''}${gap}%)</div>`
+        : `<div class="wh-stock-gap" style="color: ${gap < 0 ? '#e03c3c' : '#07c160'}">偏离 ${gap > 0 ? '+' : ''}${gap}%</div>`;
       return `
         <li class="wh-signal-item">
           <div class="wh-stock-info">
@@ -68,7 +72,7 @@ document.addEventListener('DOMContentLoaded', () => {
               ${item.price != null ? Number(item.price).toFixed(2) : '-'} 
               ${chgHtml}
             </div>
-            <div class="wh-stock-gap" style="color: ${gap < 0 ? '#e03c3c' : '#07c160'}">偏离 ${gap > 0 ? '+' : ''}${gap}%</div>
+            ${gapSubHtml}
           </div>
         </li>
       `;
@@ -105,6 +109,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const sellCol = showSell ? `<td style="text-align:right">${sellVal != null ? sellVal.toFixed(2) : '-'}</td>` : '';
     const statusText = item.status || '正常';
     const stockUrl = getEastMoneyUrl(item.code);
+    const ma5Tip = item.ma5 != null ? `MA5: ${Number(item.ma5).toFixed(2)}` : '';
     
     return `
       <tr>
@@ -114,7 +119,7 @@ document.addEventListener('DOMContentLoaded', () => {
             ${item.emoji ? item.emoji + ' ' : ''}${item.name || item.code}
           </a>
         </td>
-        <td style="text-align:right;font-weight:700">${priceText}</td>
+        <td style="text-align:right;font-weight:700" title="${ma5Tip}">${priceText}</td>
         <td style="text-align:right;color:${chgColor}">${chgText}</td>
         ${divCol}
         <td style="text-align:right">${gapText}</td>
@@ -122,7 +127,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <td style="text-align:right;color:#07c160">${buy2Text}</td>
         <td style="text-align:right">${maText}</td>
         ${sellCol}
-        <td style="text-align:center"><span class="status-badge ${getStatusClass(statusText)}">${statusText}</span></td>
+        <td style="text-align:center"><span class="status-badge ${getStatusClass(statusText)}" title="${ma5Tip}">${statusText}</span></td>
       </tr>
     `;
   }

@@ -36,36 +36,48 @@ warnings.filterwarnings('ignore', category=DeprecationWarning)
 
 DEFAULT_DINGTALK_TOKEN = "404c247b5758dfbd6639e8476ca9a64ccb307daeee5b219387246762cd68503d"
 
-# ── 股票池：按操作策略分三类 ─────────────────────────────────────────────
+# ── 股票池：按操作策略分三类 (共 35 只) ───────────────────────────────────
 
 RANGE_STOCKS = {
-    '600000': '浦发银行', '600015': '华夏银行', '000001': '平安银行', '600018': '上港集团','601298': '青岛港',
-    '600269': '赣粤高速', '000429': '粤高速A',  '001965': '招商公路', '600350': '山东高速',
-    '601006': '大秦铁路', '600377': '宁沪高速', '601166': '兴业银行',
-    '000651': '格力电器', '600023': '浙能电力', '000543': '皖能电力',
-    '600958': '东方证券', '300059': '东方财富', '600570': '恒生电子',
+    '600350': '山东高速', '600269': '赣粤高速', '000429': '粤高速A', '001965': '招商公路',
+    '600377': '宁沪高速', '600023': '浙能电力', '000543': '皖能电力',
+    '601298': '青岛港',   '600018': '上港集团',
+    '601166': '兴业银行', '600000': '浦发银行', '600015': '华夏银行',
+    '000651': '格力电器', '510500': '中证500ETF',
 }
 
 TREND_STOCKS = {
-    '600690': '海尔智家', '000921': '海信家电', '002415': '海康威视',
-    '600660': '福耀玻璃', '000333': '美的集团',
+    '000333': '美的集团', '600690': '海尔智家', '000921': '海信家电',
+    '600660': '福耀玻璃', '002415': '海康威视',
+    '600036': '招商银行', '601318': '中国平安', '601919': '中远海控',
 }
 
 HOLD_STOCKS = {
-    '601225': '陕西煤业', '601088': '中国神华', '600938': '中国海油',
-    '600900': '长江电力', '600036': '招商银行', '601939': '建设银行',
-    '601398': '工商银行', '601288': '农业银行',
-    '601318': '中国平安', '601328': '交通银行', '600941': '中国移动',
-    '601728': '中国电信', '601919': '中远海控', '601857': '中国石油',
-    '600028': '中国石化', '512890': '红利低波', '510500': '中证500ETF',
+    '601225': '陕西煤业', '601088': '中国神华', '600938': '中国海油', '600900': '长江电力',
+    '601939': '建设银行', '601398': '工商银行', '601288': '农业银行', '601328': '交通银行',
+    '600941': '中国移动', '601728': '中国电信', '601857': '中国石油', '600028': '中国石化',
+    '512890': '红利低波',
 }
 
-MA_WINDOW   = 120
-BUY_RATIO1  = 0.88
-BUY_RATIO2  = 0.78
-RANGE_SELL  = 1.12
-NEAR_PCT    = 3.0
+CATEGORY_CONFIG = {
+    '横盘型': {'buy1': 0.88, 'buy2': 0.78, 'sell': 1.12, 'require_turn': True,  'label': '横盘震荡型'},
+    '趋势型': {'buy1': 0.90, 'buy2': 0.80, 'sell': 1.18, 'require_turn': True,  'label': '趋势成长型'},
+    '持有型': {'buy1': 0.94, 'buy2': 0.88, 'sell': 1.08, 'require_turn': False, 'label': '长期持有型'},
+}
+
+MA_WINDOW    = 120
+MA5_WINDOW   = 5
+NEAR_PCT     = 3.0
 HISTORY_DAYS = 400
+
+
+def get_stock_category(code: str) -> str:
+    """根据股票池归属返回策略分类名。"""
+    if code in RANGE_STOCKS:
+        return '横盘型'
+    if code in TREND_STOCKS:
+        return '趋势型'
+    return '持有型'
 
 _UA = (
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
@@ -474,9 +486,9 @@ def get_dividend_data_batch(codes: List[str]) -> Dict[str, Dict[str, Any]]:
 # 📊  MA120 计算及历史切片
 # ════════════════════════════════════════════════════════════════════════════
 
-def get_ma120_and_price(code: str, target_date: str, is_today: bool, realtime_p: Optional[float] = None, mootdx: Optional[MootdxClient] = None) -> Tuple[Optional[float], Optional[float], Optional[float]]:
+def get_ma120_and_price(code: str, target_date: str, is_today: bool, realtime_p: Optional[float] = None, mootdx: Optional[MootdxClient] = None) -> Tuple[Optional[float], Optional[float], Optional[float], Optional[float]]:
     """
-    计算特定日期的 MA120、当天价格和今日涨跌幅。
+    计算特定日期的 MA120、MA5、当天价格和今日涨跌幅。
     如果 target_date 是今天且有实时价，将实时价融入到最近一根K线中计算。
     """
     df = pd.DataFrame()
@@ -490,7 +502,7 @@ def get_ma120_and_price(code: str, target_date: str, is_today: bool, realtime_p:
         df = get_sina_kline(code)
 
     if df.empty or len(df) < MA_WINDOW:
-        return None, None, None
+        return None, None, None, None
 
     # 时间序列格式对齐
     df['date'] = pd.to_datetime(df['date'])
@@ -499,7 +511,7 @@ def get_ma120_and_price(code: str, target_date: str, is_today: bool, realtime_p:
     # 历史日期切片
     df_filtered = df[df['date'].dt.date <= target_dt.date()].copy()
     if len(df_filtered) < MA_WINDOW:
-        return None, None, None
+        return None, None, None, None
 
     close_series = df_filtered['close'].astype(float).copy()
 
@@ -512,8 +524,9 @@ def get_ma120_and_price(code: str, target_date: str, is_today: bool, realtime_p:
             new_row = pd.Series([realtime_p], index=[len(close_series)])
             close_series = pd.concat([close_series, new_row]).reset_index(drop=True)
 
-    # 计算 MA120
+    # 计算 MA120 与 MA5（右侧止跌拐点确认）
     ma120 = close_series.rolling(MA_WINDOW).mean().iloc[-1]
+    ma5 = close_series.rolling(MA5_WINDOW).mean().iloc[-1]
     final_price = close_series.iloc[-1]
 
     # 计算相比于昨日的涨跌幅
@@ -523,7 +536,9 @@ def get_ma120_and_price(code: str, target_date: str, is_today: bool, realtime_p:
         if pre_close > 0:
             change_pct = round((final_price - pre_close) / pre_close * 100, 2)
 
-    return (float(ma120), float(final_price), float(change_pct)) if pd.notna(ma120) else (None, None, None)
+    if pd.notna(ma120) and pd.notna(ma5):
+        return float(ma120), float(ma5), float(final_price), float(change_pct)
+    return None, None, None, None
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -626,60 +641,67 @@ def build_markdown_message(signals: Dict, is_friday: bool, target_date: str) -> 
     has_signals = bool(signals['buy'] or signals['buy2'] or signals['sell'] or signals['near'])
     
     if has_signals:
-        title = f"Testing {target_date} 白马股均线偏离预警"
+        title = f"{target_date} 白马股均线偏离预警"
     elif is_friday:
-        title = f"Testing {target_date} 白马股周度汇总"
+        title = f"{target_date} 白马股周度汇总"
     else:
         return None
 
-    content = f"## 🐎 {title}\n> ⏳ 巡检时间：`{target_date}`\n\n"
+    content = f"## 🐎 {title}\n> ⏳ 巡检时间：`{target_date}` | 监控池：35只分层白马股\n\n"
 
-    def _format_stock_lines(stock_list: List, show_sell=False) -> str:
+    def _format_stock_lines(stock_list: List, mode: str = 'buy') -> str:
         lines = []
         for s in stock_list:
             tag = f"[{s['type']}]"
             chg = s.get('change_pct', 0.0)
-            chg_tag = f"今日 {chg:+.2f}% | " if chg != 0 else "今日 0.00% | "
-            if show_sell:
+            chg_tag = f"今日 {chg:+.2f}% | "
+            ma5_val = s.get('ma5', 0.0)
+            ma5_tag = f" | MA5 {ma5_val:.2f}" if ma5_val > 0 else ""
+            status_val = s.get('status', '')
+            if mode == 'sell':
                 line = (f"- **{s['name']}** ({s['code']}) {tag}  \n"
                         f"  现价 **{s['price']:.2f}** | {chg_tag}MA120 {s['ma']:.2f} | **卖点 {s['sell']:.2f}** | 偏离率 {s['gap_pct']:+.2f}%\n")
-            elif 'buy2' in s:
+            elif mode == 'buy2':
                 line = (f"- **{s['name']}** ({s['code']}) {tag}  \n"
-                        f"  现价 **{s['price']:.2f}** | {chg_tag}MA120 {s['ma']:.2f} | 一批买点 {s['buy1']:.2f} | **二批买点 {s['buy2']:.2f}** | 偏离 {s['gap_pct']:+.2f}%\n")
+                        f"  现价 **{s['price']:.2f}** | {chg_tag}MA120 {s['ma']:.2f}{ma5_tag} | 一批买点 {s['buy1']:.2f} | **二批买点 {s['buy2']:.2f}** | 偏离 {s['gap_pct']:+.2f}%\n")
+            elif mode == 'near':
+                wait_hint = f" | 状态 **{status_val}**{ma5_tag}" if status_val == '破位待稳' else ""
+                line = (f"- **{s['name']}** ({s['code']}) {tag}  \n"
+                        f"  现价 **{s['price']:.2f}** | {chg_tag}MA120 {s['ma']:.2f} | 买点 {s['buy1']:.2f} | 偏离 {s['gap_pct']:+.2f}%{wait_hint}\n")
             else:
                 line = (f"- **{s['name']}** ({s['code']}) {tag}  \n"
-                        f"  现价 **{s['price']:.2f}** | {chg_tag}MA120 {s['ma']:.2f} | 买点 {s['buy1']:.2f} | 偏离 {s['gap_pct']:+.2f}%\n")
+                        f"  现价 **{s['price']:.2f}** | {chg_tag}MA120 {s['ma']:.2f}{ma5_tag} | **买点1 {s['buy1']:.2f}** | 偏离 {s['gap_pct']:+.2f}%\n")
             lines.append(line)
         return "".join(lines)
 
     if signals['buy2']:
-        content += "### 🚨🚨 第二批加仓信号（MA120 × 0.78）\n> 价格进入深度低估区，建议分批加仓\n\n"
-        content += _format_stock_lines(signals['buy2']) + "\n"
+        content += "### 🚨🚨 第二批加仓信号（深度折价 · 分层阈值）\n> 价格进入深度低估区（横盘 0.78 / 趋势 0.80 / 持有 0.88），且满足企稳条件，建议分批加仓\n\n"
+        content += _format_stock_lines(signals['buy2'], mode='buy2') + "\n"
 
     if signals['buy']:
-        content += "### 🚨 第一批买入信号（MA120 × 0.88）\n> 已触及首批建仓位，建议建立底仓\n\n"
-        content += _format_stock_lines(signals['buy']) + "\n"
+        content += "### 🚨 第一批买入信号（企稳/到位 · 分层阈值）\n> 已触及首批建仓区（横盘 0.88+站上MA5 / 趋势 0.90+站上MA5 / 持有 0.94），建议建立底仓\n\n"
+        content += _format_stock_lines(signals['buy'], mode='buy') + "\n"
 
     if signals['sell']:
-        content += "### 💰 横盘震荡型卖出信号（MA120 × 1.12）\n> 已经触及目标阻力，建议止盈离场\n\n"
-        content += _format_stock_lines(signals['sell'], show_sell=True) + "\n"
+        content += "### 💰 均线高抛止盈信号（全分类分层阈值）\n> 已触及目标高估阻力（横盘 1.12 / 趋势 1.18 / 持有 1.08），建议分批止盈离场\n\n"
+        content += _format_stock_lines(signals['sell'], mode='sell') + "\n"
 
     if signals['near']:
-        content += "### 📉 即将到位预警（距买点 < 3%）\n"
-        content += _format_stock_lines(signals['near']) + "\n"
+        content += "### 📉 即将到位 / 破位待稳预警\n> 距买点不足 3%，或已跌破买点1等待站上 MA5 企稳确认\n\n"
+        content += _format_stock_lines(signals['near'], mode='near') + "\n"
 
     # 周五总览
     if is_friday:
-        content += "### 📋 Test\n"
-        categories = [('横盘型', '横盘震荡型'), ('趋势型', '趋势成长型'), ('持有型', '长期持有型')]
-        for cat_key, cat_name in categories:
+        content += "### 📋 35只白马股周度总览\n"
+        for cat_key in ('横盘型', '趋势型', '持有型'):
+            cat_name = CATEGORY_CONFIG[cat_key]['label']
             cat_stocks = [s for s in signals['all_status'] if s['category'] == cat_key]
             if not cat_stocks:
                 continue
             content += f"#### 🔹 {cat_name} ({len(cat_stocks)}只)\n"
             for s in cat_stocks:
                 status_text = f"**{s['status']}**" if s['status'] != '正常' else '正常'
-                points_info = f"买点 {s['buy1']:.2f} | 卖点 {s['sell']:.2f}" if cat_key == '横盘型' else f"买点 {s['buy1']:.2f}"
+                points_info = f"买点 {s['buy1']:.2f} | 卖点 {s['sell']:.2f}"
                 chg = s.get('change_pct', 0.0)
                 content += f"- {s['emoji']} **{s['name']}**({s['code']}): 现价 {s['price']:.2f} | 今日 {chg:+.2f}% | {points_info} | 偏离 {s['gap_pct']:+.2f}% | 状态: {status_text}\n"
             content += "\n"
@@ -692,7 +714,7 @@ def build_markdown_message(signals: Dict, is_friday: bool, target_date: str) -> 
 # 🚀  主分析执行逻辑
 # ════════════════════════════════════════════════════════════════════════════
 
-def run_whitehorse_analysis(target_date: str, no_publish: bool, dingtalk_token: str) -> None:
+def run_whitehorse_analysis(target_date: str, no_publish: bool, dingtalk_token: str, no_notify: bool = False) -> None:
     now_today = datetime.datetime.now().strftime("%Y-%m-%d")
     is_today = (target_date == now_today)
     is_friday = (pd.to_datetime(target_date).weekday() == 4)
@@ -721,30 +743,32 @@ def run_whitehorse_analysis(target_date: str, no_publish: bool, dingtalk_token: 
     logging.info("抓取白马股近1年分红数据...")
     div_data = get_dividend_data_batch(list(all_stocks.keys()))
     
-    # 3. 计算所有股票的 MA120 和对应价格 (并发拉取K线并计算)
-    logging.info("并发计算 %d 只白马股的 MA120 及当日收盘价...", len(all_stocks))
+    # 3. 计算所有股票的 MA120/MA5 和对应价格 (并发拉取K线并计算)
+    logging.info("并发计算 %d 只白马股的 MA120、MA5 及当日收盘价...", len(all_stocks))
     ma_cache = {}
+    ma5_cache = {}
     price_cache = {}
     change_pct_cache = {}
     
     def _calc_ma(code: str):
         realtime_p = quotes.get(code, {}).get('price') if is_today else None
-        ma, price, change_pct = get_ma120_and_price(code, target_date, is_today, realtime_p, mootdx)
+        ma, ma5, price, change_pct = get_ma120_and_price(code, target_date, is_today, realtime_p, mootdx)
         if is_today and code in quotes:
             q = quotes[code]
             q_price = q.get('price', 0.0)
             q_pre = q.get('pre_close', 0.0)
             if q_pre > 0 and q_price > 0:
                 change_pct = round((q_price - q_pre) / q_pre * 100, 2)
-        return code, ma, price, change_pct
+        return code, ma, ma5, price, change_pct
 
-    with ThreadPoolExecutor(max_workers=10) as executor:
+    with ThreadPoolExecutor(max_workers=5) as executor:
         futures = [executor.submit(_calc_ma, code) for code in all_stocks]
         for f in as_completed(futures):
             try:
-                code, ma, price, change_pct = f.result()
-                if ma is not None and price is not None and change_pct is not None:
+                code, ma, ma5, price, change_pct = f.result()
+                if ma is not None and ma5 is not None and price is not None and change_pct is not None:
                     ma_cache[code] = ma
+                    ma5_cache[code] = ma5
                     price_cache[code] = price
                     change_pct_cache[code] = change_pct
                 else:
@@ -757,13 +781,16 @@ def run_whitehorse_analysis(target_date: str, no_publish: bool, dingtalk_token: 
 
     logging.info("白马股行情及均线计算完成，有效 %d/%d 只", len(ma_cache), len(all_stocks))
 
-    # 4. 分析信号
+    # 4. 分析信号（按三类分层阈值与右侧拐点规则判定）
     signals = {"buy": [], "buy2": [], "sell": [], "near": [], "all_status": []}
     
     for code, name in all_stocks.items():
         price = price_cache.get(code, 0.0)
         ma = ma_cache.get(code, 0.0)
+        ma5 = ma5_cache.get(code, 0.0)
         change_pct = change_pct_cache.get(code, 0.0)
+        category = get_stock_category(code)
+        cfg = CATEGORY_CONFIG[category]
         
         # 股息率与每股分红计算
         stock_div = div_data.get(code, {})
@@ -777,6 +804,7 @@ def run_whitehorse_analysis(target_date: str, no_publish: bool, dingtalk_token: 
                 "name": name,
                 "price": 0.0,
                 "ma": 0.0,
+                "ma5": 0.0,
                 "buy1": 0.0,
                 "buy2": 0.0,
                 "sell": 0.0,
@@ -787,18 +815,16 @@ def run_whitehorse_analysis(target_date: str, no_publish: bool, dingtalk_token: 
                 "dividend_desc": div_desc,
                 "status": "数据失效",
                 "emoji": "❌",
-                "category": "横盘型" if code in RANGE_STOCKS else ("趋势型" if code in TREND_STOCKS else "持有型")
+                "category": category
             })
             continue
 
-        buy1 = round(ma * BUY_RATIO1, 2)
-        buy2 = round(ma * BUY_RATIO2, 2)
-        sell = round(ma * RANGE_SELL, 2)
+        buy1 = round(ma * cfg['buy1'], 2)
+        buy2 = round(ma * cfg['buy2'], 2)
+        sell = round(ma * cfg['sell'], 2)
+        ma5_round = round(ma5, 2)
         gap_pct = round((price - buy1) / price * 100, 2)
-
-        is_range = code in RANGE_STOCKS
-        is_trend = code in TREND_STOCKS
-        is_hold = code in HOLD_STOCKS
+        ma5_turned = (ma5 > 0.0 and price > ma5)
 
         status_str = '正常'
         emoji = '⚪'
@@ -808,31 +834,48 @@ def run_whitehorse_analysis(target_date: str, no_publish: bool, dingtalk_token: 
             'name': name,
             'price': price,
             'ma': ma,
+            'ma5': ma5_round,
             'buy1': buy1,
             'buy2': buy2,
+            'sell': sell,
             'gap_pct': gap_pct,
             'change_pct': change_pct,
             'dividend_per_share': dps,
             'dividend_yield': div_yield,
             'dividend_desc': div_desc,
-            'type': '横盘型' if is_range else ('趋势型' if is_trend else '持有型')
+            'type': category
         }
 
-        if is_range and price >= sell:
+        if price >= sell:
             status_str = '卖出信号'
             emoji = '💰'
-            signals['sell'].append({**stock_info, 'sell': sell})
-        elif price <= buy2:
-            status_str = '二批加仓'
-            emoji = '🚨🚨'
-            signals['buy2'].append(stock_info)
+            stock_info['status'] = status_str
+            stock_info['emoji'] = emoji
+            signals['sell'].append(stock_info)
         elif price <= buy1:
-            status_str = '首批买入'
-            emoji = '🚨'
-            signals['buy'].append(stock_info)
+            if cfg['require_turn'] and not ma5_turned:
+                status_str = '破位待稳'
+                emoji = '⏳'
+                stock_info['status'] = status_str
+                stock_info['emoji'] = emoji
+                signals['near'].append(stock_info)
+            elif price <= buy2:
+                status_str = '二批加仓'
+                emoji = '🚨🚨'
+                stock_info['status'] = status_str
+                stock_info['emoji'] = emoji
+                signals['buy2'].append(stock_info)
+            else:
+                status_str = '首批买入'
+                emoji = '🚨'
+                stock_info['status'] = status_str
+                stock_info['emoji'] = emoji
+                signals['buy'].append(stock_info)
         elif 0 < gap_pct <= NEAR_PCT:
             status_str = '即将到位'
             emoji = '📉'
+            stock_info['status'] = status_str
+            stock_info['emoji'] = emoji
             signals['near'].append(stock_info)
 
         signals['all_status'].append({
@@ -840,6 +883,7 @@ def run_whitehorse_analysis(target_date: str, no_publish: bool, dingtalk_token: 
             "name": name,
             "price": price,
             "ma": ma,
+            "ma5": ma5_round,
             "buy1": buy1,
             "buy2": buy2,
             "sell": sell,
@@ -850,12 +894,14 @@ def run_whitehorse_analysis(target_date: str, no_publish: bool, dingtalk_token: 
             "dividend_desc": div_desc,
             "status": status_str,
             "emoji": emoji,
-            "category": '横盘型' if is_range else ('趋势型' if is_trend else '持有型')
+            "category": category
         })
 
     # 5. 钉钉推送
     res = build_markdown_message(signals, is_friday, target_date)
-    if res and is_today:
+    if no_notify:
+        logging.info("启用 --no-notify，跳过钉钉推送。")
+    elif res and is_today:
         title, content = res
         send_dingtalk(dingtalk_token, title, content)
     else:
@@ -874,6 +920,7 @@ def main():
     parser.add_argument("--once", action="store_true", help="运行一次，随后退出")
     parser.add_argument("--webhook", default=DEFAULT_DINGTALK_TOKEN, help="自定义钉钉 Webhook Token")
     parser.add_argument("--no-publish", action="store_true", help="跳过自动推送 GitHub 网站仓库流程")
+    parser.add_argument("--no-notify", action="store_true", help="跳过钉钉通知发送")
     parser.add_argument("--date", default=None, help="查询并生成历史白马股数据的日期 (YYYY-MM-DD)")
     args = parser.parse_args()
 
@@ -889,7 +936,7 @@ def main():
         pass
 
     target_date = args.date.strip() if args.date else datetime.datetime.now().strftime("%Y-%m-%d")
-    run_whitehorse_analysis(target_date, args.no_publish, args.webhook)
+    run_whitehorse_analysis(target_date, args.no_publish, args.webhook, no_notify=args.no_notify)
 
 
 if __name__ == '__main__':
