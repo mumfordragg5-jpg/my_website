@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>创业板 vs 红利低波轮动 | 科技马前卒</title>
-  <meta name="description" content="追踪创业板指 (399006) 与红利低波 (H30269) 比值 x：x < 0.19 全仓创业板 ETF (159915)，x > 0.34 全仓红利低波 ETF (512890)。">
+  <title>风格比值轮动 · 创红分档 &amp; 国证滚动分位 | 科技马前卒</title>
+  <meta name="description" content="创业板指(399006) ÷ 中证红利低波价格指数(H30269) 四档梯队切换（0.18/0.21/0.32/0.36），叠加国证成长100/价值100 5年滚动分位动态轮动。">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
@@ -12,9 +12,9 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚖️</text></svg>">
   <style>
     .etf-container { max-width: var(--max-width); margin: 0 auto; padding: 40px 24px 80px; }
-    .etf-hero { text-align: center; margin-bottom: 40px; }
+    .etf-hero { text-align: center; margin-bottom: 36px; }
     .etf-hero-title {
-      font-size: 2.45rem;
+      font-size: 2.4rem;
       font-weight: 900;
       letter-spacing: -0.02em;
       margin-bottom: 12px;
@@ -23,9 +23,9 @@
       -webkit-text-fill-color: transparent;
     }
     .etf-hero-subtitle {
-      font-size: 1.02rem;
+      font-size: 1rem;
       color: var(--text-secondary);
-      max-width: 700px;
+      max-width: 760px;
       margin: 0 auto;
     }
 
@@ -69,7 +69,7 @@
       display: grid;
       grid-template-columns: 1.15fr 1fr;
       gap: 24px;
-      margin-bottom: 32px;
+      margin-bottom: 24px;
     }
     @media (max-width: 820px) {
       .sr-dashboard { grid-template-columns: 1fr; }
@@ -79,7 +79,7 @@
       background: var(--bg-card);
       border: 1px solid var(--border);
       border-radius: var(--radius);
-      padding: 28px;
+      padding: 26px;
       box-shadow: var(--shadow-md);
       position: relative;
       overflow: hidden;
@@ -97,47 +97,148 @@
       background: var(--accent);
     }
     .etf-card.card-cyb::before { background: #07c160; }
+    .etf-card.card-mix::before { background: #f5a623; }
     .etf-card.card-hl::before { background: var(--accent); }
 
-    .signal-status-box { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+    .signal-status-box { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
     .signal-badge {
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       font-weight: 700;
-      padding: 5px 12px;
+      padding: 4px 11px;
       border-radius: 20px;
-      letter-spacing: 0.03em;
+      letter-spacing: 0.02em;
     }
     .signal-buy { background: rgba(7, 193, 96, 0.14); color: #07c160; border: 1px solid rgba(7, 193, 96, 0.28); }
     .signal-hl { background: rgba(232, 93, 58, 0.12); color: var(--accent); border: 1px solid rgba(232, 93, 58, 0.25); }
     .signal-hold { background: rgba(245, 166, 35, 0.14); color: #d98a0c; border: 1px solid rgba(245, 166, 35, 0.28); }
     .signal-empty { background: rgba(136, 136, 160, 0.12); color: var(--text-secondary); border: 1px solid rgba(136, 136, 160, 0.2); }
 
-    .signal-title-text { font-size: 1.55rem; font-weight: 800; color: var(--text-primary); }
-    .signal-desc-text { font-size: 0.94rem; color: var(--text-secondary); line-height: 1.8; margin-bottom: 20px; flex: 1; }
+    .signal-title-text { font-size: 1.4rem; font-weight: 800; color: var(--text-primary); }
+    .signal-desc-text { font-size: 0.92rem; color: var(--text-secondary); line-height: 1.75; margin-bottom: 18px; flex: 1; }
+
+    /* 双标的权重仓位卡片 */
+    .dual-alloc-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    @media (max-width: 520px) {
+      .dual-alloc-grid { grid-template-columns: 1fr; }
+    }
+    .alloc-mini-card {
+      background: var(--bg-primary);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 15px;
+      transition: border-color var(--transition);
+    }
+    .alloc-mini-card.active-cyb { border-color: rgba(7, 193, 96, 0.55); background: rgba(7, 193, 96, 0.05); }
+    .alloc-mini-card.active-hl { border-color: rgba(232, 93, 58, 0.5); background: rgba(232, 93, 58, 0.04); }
+    .alloc-mini-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .alloc-weight-pill {
+      font-size: 0.82rem;
+      font-weight: 800;
+      font-family: monospace;
+      padding: 2px 8px;
+      border-radius: 6px;
+      background: var(--border);
+      color: var(--text-secondary);
+    }
+    .alloc-mini-card.active-cyb .alloc-weight-pill { background: #07c160; color: #fff; }
+    .alloc-mini-card.active-hl .alloc-weight-pill { background: var(--accent); color: #fff; }
+    .alloc-mini-name { font-size: 0.95rem; font-weight: 800; color: var(--text-primary); }
+    .alloc-mini-sub { font-size: 0.78rem; color: var(--text-muted); margin-top: 4px; font-family: monospace; display: flex; justify-content: space-between; }
 
     .target-asset-card {
       background: var(--bg-primary);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 16px 20px;
+      padding: 15px 18px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
     }
     .target-asset-label { font-size: 0.76rem; color: var(--text-muted); font-weight: 500; display: block; margin-bottom: 4px; }
-    .target-asset-name { font-size: 1.2rem; font-weight: 800; color: var(--text-primary); }
-    .target-asset-code { font-size: 0.82rem; color: var(--text-muted); margin-left: 6px; font-weight: 600; font-family: monospace; }
+    .target-asset-name { font-size: 1.15rem; font-weight: 800; color: var(--text-primary); }
+    .target-asset-code { font-size: 0.8rem; color: var(--text-muted); margin-left: 6px; font-weight: 600; font-family: monospace; }
     .target-asset-sub { font-size: 0.76rem; color: var(--text-muted); margin-top: 4px; }
-    .target-asset-price { font-size: 1.35rem; font-weight: 800; color: var(--text-primary); font-family: monospace; }
-    .target-asset-chg { font-size: 0.82rem; font-weight: 700; margin-top: 2px; text-align: right; }
+    .target-asset-price { font-size: 1.3rem; font-weight: 800; color: var(--text-primary); font-family: monospace; text-align: right; }
+    .target-asset-chg { font-size: 0.8rem; font-weight: 700; margin-top: 2px; text-align: right; }
+
+    /* 股票权益仓位配置器面板（改造3） */
+    .allocator-panel {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px 24px;
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 28px;
+    }
+    .allocator-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .allocator-title { font-size: 1rem; font-weight: 800; color: var(--text-primary); display: flex; align-items: center; gap: 8px; }
+    .allocator-note { font-size: 0.82rem; color: var(--text-secondary); margin-top: 4px; }
+    .budget-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .budget-pill {
+      background: var(--bg-primary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 13px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--text-secondary);
+      cursor: pointer;
+      font-family: inherit;
+      transition: all var(--transition);
+    }
+    .budget-pill:hover { border-color: var(--accent); color: var(--accent); }
+    .budget-pill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .alloc-bar {
+      height: 14px;
+      border-radius: 999px;
+      overflow: hidden;
+      display: flex;
+      background: var(--border);
+      margin-bottom: 14px;
+    }
+    .alloc-seg-cyb { background: #07c160; transition: width 0.35s ease; }
+    .alloc-seg-hl { background: var(--accent); transition: width 0.35s ease; }
+    .alloc-seg-safe { background: rgba(136, 136, 160, 0.35); transition: width 0.35s ease; }
+    .alloc-breakdown-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+    @media (max-width: 640px) {
+      .alloc-breakdown-grid { grid-template-columns: 1fr; }
+    }
+    .alloc-bk-item {
+      background: var(--bg-primary);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 11px 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .alloc-bk-label { font-size: 0.8rem; color: var(--text-secondary); font-weight: 600; }
+    .alloc-bk-sub { font-size: 0.72rem; color: var(--text-muted); margin-top: 2px; }
+    .alloc-bk-val { font-size: 1.18rem; font-weight: 900; font-family: monospace; }
 
     /* 右侧：比值 x 仪表盘与区间标尺 */
-    .ratio-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 14px; }
-    .ratio-big-num { font-size: 2.35rem; font-weight: 900; font-family: monospace; line-height: 1.1; color: var(--text-primary); }
+    .ratio-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+    .ratio-big-num { font-size: 2.3rem; font-weight: 900; font-family: monospace; line-height: 1.1; color: var(--text-primary); }
     .ratio-formula { font-size: 0.82rem; color: var(--text-muted); margin-top: 6px; font-family: monospace; }
     .ratio-rank-chip {
-      font-size: 0.76rem;
+      font-size: 0.75rem;
       font-weight: 700;
       padding: 4px 10px;
       border-radius: 6px;
@@ -147,11 +248,11 @@
       white-space: nowrap;
     }
 
-    .gauge-wrap { margin: 18px 0 22px; }
+    .gauge-wrap { margin: 16px 0 26px; }
     .gauge-labels-top {
       display: flex;
       justify-content: space-between;
-      font-size: 0.74rem;
+      font-size: 0.72rem;
       color: var(--text-muted);
       margin-bottom: 6px;
     }
@@ -163,36 +264,28 @@
       background: var(--border);
       display: flex;
     }
-    .gauge-seg-cyb {
-      background: linear-gradient(90deg, #059669, #07c160);
-      border-radius: 999px 0 0 999px;
-      height: 100%;
-    }
-    .gauge-seg-mid {
-      background: rgba(136, 136, 160, 0.25);
-      height: 100%;
-    }
-    .gauge-seg-hl {
-      background: linear-gradient(90deg, #ff9a76, #e03c3c);
-      border-radius: 0 999px 999px 0;
-      height: 100%;
-    }
+    .gauge-seg-cyb { background: linear-gradient(90deg, #059669, #07c160); border-radius: 999px 0 0 999px; height: 100%; }
+    .gauge-seg-cyb-soft { background: rgba(7, 193, 96, 0.35); height: 100%; }
+    .gauge-seg-mid { background: rgba(136, 136, 160, 0.22); height: 100%; }
+    .gauge-seg-hl-soft { background: rgba(232, 93, 58, 0.32); height: 100%; }
+    .gauge-seg-hl { background: linear-gradient(90deg, #ff9a76, #e03c3c); border-radius: 0 999px 999px 0; height: 100%; }
     .gauge-tick {
       position: absolute;
       top: -4px;
       width: 2px;
       height: 22px;
       background: var(--text-secondary);
-      opacity: 0.65;
+      opacity: 0.7;
     }
     .gauge-tick-label {
       position: absolute;
-      top: 20px;
+      top: 21px;
       transform: translateX(-50%);
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       font-family: monospace;
       font-weight: 700;
       color: var(--text-secondary);
+      white-space: nowrap;
     }
     .gauge-pointer {
       position: absolute;
@@ -205,25 +298,26 @@
       border: 2px solid var(--bg-card);
       box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
       transition: left 0.45s ease;
+      z-index: 4;
     }
 
-    .perf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: auto; padding-top: 14px; }
+    .perf-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: auto; padding-top: 12px; }
     .perf-item {
       background: var(--bg-primary);
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 12px 14px;
     }
-    .perf-item-title { font-size: 0.75rem; color: var(--text-muted); margin-bottom: 4px; font-weight: 600; }
-    .perf-item-val { font-size: 1.08rem; font-weight: 800; font-family: monospace; }
+    .perf-item-title { font-size: 0.74rem; color: var(--text-muted); margin-bottom: 4px; font-weight: 600; }
+    .perf-item-val { font-size: 1.04rem; font-weight: 800; font-family: monospace; }
     .perf-item-sub { font-size: 0.73rem; color: var(--text-secondary); margin-top: 4px; line-height: 1.45; }
 
     /* 回测绩效条 */
     .bt-stats-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
       gap: 16px;
-      margin-bottom: 32px;
+      margin-bottom: 28px;
     }
     .bt-stat-card {
       background: var(--bg-card);
@@ -233,8 +327,8 @@
       box-shadow: var(--shadow-sm);
     }
     .bt-stat-label { font-size: 0.76rem; color: var(--text-muted); margin-bottom: 6px; font-weight: 600; }
-    .bt-stat-value { font-size: 1.45rem; font-weight: 800; font-family: monospace; color: var(--text-primary); }
-    .bt-stat-sub { font-size: 0.73rem; color: var(--text-secondary); margin-top: 4px; }
+    .bt-stat-value { font-size: 1.42rem; font-weight: 800; font-family: monospace; color: var(--text-primary); }
+    .bt-stat-sub { font-size: 0.73rem; color: var(--text-secondary); margin-top: 5px; line-height: 1.45; }
 
     /* 通用面板与表格 */
     .rankings-panel {
@@ -261,21 +355,9 @@
     .panel-filters { display: flex; gap: 8px; flex-wrap: wrap; }
 
     /* 图表容器 */
-    .chart-box {
-      position: relative;
-      padding: 20px 24px 16px;
-    }
-    .chart-canvas-wrap {
-      position: relative;
-      width: 100%;
-      height: 320px;
-    }
-    #ratioChart {
-      width: 100%;
-      height: 100%;
-      display: block;
-      cursor: crosshair;
-    }
+    .chart-box { position: relative; padding: 20px 24px 16px; }
+    .chart-canvas-wrap { position: relative; width: 100%; height: 330px; }
+    .chart-canvas-wrap canvas { width: 100%; height: 100%; display: block; cursor: crosshair; }
     .chart-tooltip {
       position: absolute;
       pointer-events: none;
@@ -288,13 +370,13 @@
       font-size: 0.78rem;
       line-height: 1.6;
       z-index: 20;
-      min-width: 175px;
+      min-width: 195px;
     }
     .chart-legend {
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 20px;
+      gap: 18px;
       flex-wrap: wrap;
       margin-top: 12px;
       font-size: 0.78rem;
@@ -305,18 +387,18 @@
 
     /* 表格样式 */
     .table-container { overflow-x: auto; width: 100%; }
-    .rank-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.9rem; }
+    .rank-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.88rem; }
     .rank-table th {
       background: var(--bg-primary);
-      padding: 14px 20px;
+      padding: 14px 18px;
       font-weight: 600;
       color: var(--text-secondary);
       border-bottom: 1px solid var(--border);
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       white-space: nowrap;
     }
     .rank-table td {
-      padding: 14px 20px;
+      padding: 14px 18px;
       border-bottom: 1px solid var(--border);
       color: var(--text-primary);
       vertical-align: middle;
@@ -328,6 +410,7 @@
 
     .status-badge { padding: 4px 10px; border-radius: 6px; font-size: 0.78rem; font-weight: 700; display: inline-block; }
     .status-buy { background: rgba(7, 193, 96, 0.15); color: #07c160; }
+    .status-mix { background: rgba(245, 166, 35, 0.16); color: #d98a0c; }
     .status-sell { background: rgba(232, 93, 58, 0.15); color: var(--accent); }
     .status-normal { background: rgba(136, 136, 160, 0.12); color: var(--text-secondary); }
 
@@ -361,13 +444,8 @@
       margin: 56px 0 44px;
       opacity: 0.7;
     }
-    .etf-hero-sub {
-      text-align: center;
-      margin-bottom: 32px;
-    }
-    .etf-hero-sub .etf-hero-title {
-      font-size: 2.05rem;
-    }
+    .etf-hero-sub { text-align: center; margin-bottom: 30px; }
+    .etf-hero-sub .etf-hero-title { font-size: 2.05rem; }
     .preset-bar {
       display: flex;
       align-items: center;
@@ -387,7 +465,7 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 7px 14px;
-      font-size: 0.84rem;
+      font-size: 0.83rem;
       font-weight: 600;
       color: var(--text-secondary);
       cursor: pointer;
@@ -395,15 +473,8 @@
       transition: all var(--transition);
     }
     .preset-pill:hover { border-color: var(--accent); color: var(--accent); }
-    .preset-pill.active {
-      background: var(--accent);
-      border-color: var(--accent);
-      color: #fff;
-    }
-    .preset-desc-hint {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-    }
+    .preset-pill.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .preset-desc-hint { font-size: 0.8rem; color: var(--text-muted); }
     .reciprocal-chip {
       display: inline-block;
       margin-top: 6px;
@@ -419,6 +490,16 @@
       display: inline-block;
       background: rgba(7, 193, 96, 0.14);
       color: #07c160;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 4px;
+      margin-left: 6px;
+    }
+    .opt-badge-warn {
+      display: inline-block;
+      background: rgba(245, 166, 35, 0.16);
+      color: #d98a0c;
       font-size: 0.72rem;
       font-weight: 700;
       padding: 2px 7px;
@@ -468,10 +549,10 @@
 
   <main class="etf-container">
     <div class="etf-hero">
-      <div class="hero-badge">Style Rotation 创红比值轮动策略</div>
+      <div class="hero-badge">Style Rotation · 四档梯队升级版</div>
       <h1 class="etf-hero-title">创业板 vs 红利低波</h1>
       <p class="etf-hero-subtitle">
-        实时计算比值 <strong>x = 创业板指 (399006) ÷ 红利低波 (H30269)</strong>：x &lt; 0.19 全仓创业板 ETF (159915)，x &gt; 0.34 全仓红利低波 ETF (512890)。
+        追踪 <strong>x = 创业板指 (399006) ÷ 中证红利低波价格指数 (H30269)</strong>：采用 <strong>0% / 50% / 100% 四档梯队切换</strong>（<code>0.21 / 0.18</code> 分批买创业板，<code>0.32 / 0.36</code> 分批切红利），大幅缓解一刀切踏空与左侧浮亏。
       </p>
     </div>
 
@@ -485,13 +566,13 @@
       </div>
     </div>
 
-    <!-- 核心双卡片仪表盘 -->
+    <!-- 核心双卡片仪表盘（策略一分档） -->
     <div class="sr-dashboard">
       <div class="etf-card" id="decisionCard">
         <div class="signal-status-box">
           <span class="signal-badge signal-empty">加载中...</span>
         </div>
-        <p class="signal-desc-text">正在读取策略决策...</p>
+        <p class="signal-desc-text">正在读取分档轮动决策...</p>
       </div>
 
       <div class="etf-card" id="ratioCard">
@@ -506,28 +587,35 @@
 
         <div class="gauge-wrap">
           <div class="gauge-labels-top">
-            <span>极度低估 · 买 159915</span>
-            <span>缓冲持有区</span>
-            <span>极度过热 · 买 512890</span>
+            <span>100%创</span>
+            <span>50%建</span>
+            <span>缓冲持有</span>
+            <span>50%止盈</span>
+            <span>100%红</span>
           </div>
+          <!-- 标尺范围 [0.13, 0.45] 跨度 0.32：0.18=15.625%, 0.21=25.0%, 0.32=59.375%, 0.36=71.875% -->
           <div class="gauge-track" id="gaugeTrack">
-            <div class="gauge-seg-cyb" id="segCyb" style="width: 18.75%;"></div>
-            <div class="gauge-seg-mid" id="segMid" style="width: 46.875%;"></div>
-            <div class="gauge-seg-hl" id="segHl" style="width: 34.375%;"></div>
-            <div class="gauge-tick" style="left: 18.75%;"><span class="gauge-tick-label">0.19</span></div>
-            <div class="gauge-tick" style="left: 65.625%;"><span class="gauge-tick-label">0.34</span></div>
+            <div class="gauge-seg-cyb" style="width: 15.625%;"></div>
+            <div class="gauge-seg-cyb-soft" style="width: 9.375%;"></div>
+            <div class="gauge-seg-mid" style="width: 34.375%;"></div>
+            <div class="gauge-seg-hl-soft" style="width: 12.5%;"></div>
+            <div class="gauge-seg-hl" style="width: 28.125%;"></div>
+            <div class="gauge-tick" style="left: 15.625%;"><span class="gauge-tick-label">0.18</span></div>
+            <div class="gauge-tick" style="left: 25.0%;"><span class="gauge-tick-label">0.21</span></div>
+            <div class="gauge-tick" style="left: 59.375%;"><span class="gauge-tick-label">0.32</span></div>
+            <div class="gauge-tick" style="left: 71.875%;"><span class="gauge-tick-label">0.36</span></div>
             <div class="gauge-pointer" id="gaugePointer" style="left: 50%;"></div>
           </div>
         </div>
 
         <div class="perf-grid">
           <div class="perf-item">
-            <div class="perf-item-title">距全仓买 159915 (x &lt; 0.19)</div>
+            <div class="perf-item-title" id="distLowTitle">下次向下加仓创业板</div>
             <div class="perf-item-val" id="distLowPct" style="color:#07c160;">--</div>
             <div class="perf-item-sub" id="distLowDesc">--</div>
           </div>
           <div class="perf-item">
-            <div class="perf-item-title">距全仓买 512890 (x &gt; 0.34)</div>
+            <div class="perf-item-title" id="distHighTitle">下次向上切换红利</div>
             <div class="perf-item-val" id="distHighPct" style="color:var(--accent);">--</div>
             <div class="perf-item-sub" id="distHighDesc">--</div>
           </div>
@@ -535,41 +623,84 @@
       </div>
     </div>
 
-    <!-- 历史实证绩效卡片 -->
+    <!-- 改造 3：资产配置定位与总仓位预算配置器 -->
+    <div class="allocator-panel" id="sleeveAllocatorPanel">
+      <div class="allocator-head">
+        <div>
+          <div class="allocator-title">🛡️ 股票权益仓位风格配置器（建议占总资产 30% ~ 50%）</div>
+          <div class="allocator-note">本策略只解决「权益内买成长还是买红利」，不负责空仓躲股灾；请按个人风险承受度选择总资产预算，系统自动换算实盘仓位：</div>
+        </div>
+        <div class="budget-pills" id="budgetPills">
+          <button class="budget-pill" data-budget="30">稳健 · 30% 总资产</button>
+          <button class="budget-pill active" data-budget="40">均衡 · 40% 总资产</button>
+          <button class="budget-pill" data-budget="50">进取 · 50% 总资产</button>
+        </div>
+      </div>
+      <div class="alloc-bar">
+        <div class="alloc-seg-cyb" id="allocBarCyb" style="width: 20%;"></div>
+        <div class="alloc-seg-hl" id="allocBarHl" style="width: 20%;"></div>
+        <div class="alloc-seg-safe" id="allocBarSafe" style="width: 60%;"></div>
+      </div>
+      <div class="alloc-breakdown-grid">
+        <div class="alloc-bk-item">
+          <div>
+            <div class="alloc-bk-label">🟢 创业板 ETF (159915)</div>
+            <div class="alloc-bk-sub" id="allocSubCyb">轮动内占比 --</div>
+          </div>
+          <div class="alloc-bk-val" id="allocValCyb" style="color:#07c160;">--%</div>
+        </div>
+        <div class="alloc-bk-item">
+          <div>
+            <div class="alloc-bk-label">🔴 红利低波 ETF (512890)</div>
+            <div class="alloc-bk-sub" id="allocSubHl">轮动内占比 --</div>
+          </div>
+          <div class="alloc-bk-val" id="allocValHl" style="color:var(--accent);">--%</div>
+        </div>
+        <div class="alloc-bk-item">
+          <div>
+            <div class="alloc-bk-label">🏦 非轮动底仓 / 债基与现金</div>
+            <div class="alloc-bk-sub">抵御系统性熊市波动</div>
+          </div>
+          <div class="alloc-bk-val" id="allocValSafe" style="color:var(--text-secondary);">60%</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 历史实证绩效卡片（透明披露全周期股灾回撤与原版对照） -->
     <div class="bt-stats-grid" id="backtestGrid">
       <div class="bt-stat-card">
-        <div class="bt-stat-label">策略累计收益 (前复权)</div>
+        <div class="bt-stat-label">分档实盘期收益 (ETF含费)</div>
         <div class="bt-stat-value" id="btTotalReturn" style="color:#07c160;">--</div>
         <div class="bt-stat-sub" id="btDateRange">2019-01-18 起无前视回测</div>
       </div>
       <div class="bt-stat-card">
-        <div class="bt-stat-label">年化复利 (CAGR)</div>
-        <div class="bt-stat-value" id="btCagr" style="color:var(--accent);">--</div>
-        <div class="bt-stat-sub">低频大波段轮动</div>
+        <div class="bt-stat-label">全周期指数年化 (2014~今)</div>
+        <div class="bt-stat-value" id="btFullCagr" style="color:var(--accent);">--</div>
+        <div class="bt-stat-sub" id="btClassicCompare">原版 [0.19, 0.34] 对照 --</div>
       </div>
       <div class="bt-stat-card">
-        <div class="bt-stat-label">区间最大回撤</div>
+        <div class="bt-stat-label">全周期最大回撤 (含2015股灾)</div>
         <div class="bt-stat-value" id="btMaxDd" style="color:#e03c3c;">--</div>
-        <div class="bt-stat-sub" id="btSwitchCount">区间调仓 -- 次</div>
+        <div class="bt-stat-sub" id="btSwitchCount">2019至今最大回撤 --</div>
       </div>
       <div class="bt-stat-card">
         <div class="bt-stat-label">同期纯持有 159915</div>
         <div class="bt-stat-value" id="btCybBench">--</div>
-        <div class="bt-stat-sub">创业板 ETF 买入并持有</div>
+        <div class="bt-stat-sub">2019年起创业板 ETF 前复权</div>
       </div>
       <div class="bt-stat-card">
         <div class="bt-stat-label">同期纯持有 512890</div>
         <div class="bt-stat-value" id="btHlBench">--</div>
-        <div class="bt-stat-sub">红利低波 ETF 买入并持有</div>
+        <div class="bt-stat-sub">2019年起红利低波 ETF 前复权</div>
       </div>
     </div>
 
-    <!-- 比值走势图 -->
+    <!-- 策略一比值走势图 -->
     <div class="rankings-panel">
       <div class="panel-header">
         <div>
-          <h2 class="panel-title">📈 创业板指 / 红利低波 比值 (x) 历史走势</h2>
-          <span class="panel-subtitle">虚线为策略核心阈值：0.19（全仓 159915）与 0.34（全仓 512890）</span>
+          <h2 class="panel-title">📈 创业板指 / 红利低波 比值 (x) 历史走势与四档阈值</h2>
+          <span class="panel-subtitle">虚线为四档调仓线：0.21/0.18（分批买 159915）与 0.32/0.36（分批切 512890）</span>
         </div>
         <div class="panel-filters" id="chartRangeFilters">
           <button class="filter-btn" data-range="3m">近3月</button>
@@ -585,10 +716,11 @@
         </div>
         <div class="chart-legend">
           <span class="legend-item"><span class="legend-swatch" style="background:#e85d3a;"></span>比值 x = 399006 / H30269</span>
-          <span class="legend-item"><span class="legend-swatch" style="border-top:2px dashed #07c160;"></span>买入创业板阈值 (0.19)</span>
-          <span class="legend-item"><span class="legend-swatch" style="border-top:2px dashed #e03c3c;"></span>买入红利低波阈值 (0.34)</span>
-          <span class="legend-item"><span class="legend-swatch" style="background:#07c160; width:8px; height:8px; border-radius:50%;"></span>切换至 159915</span>
-          <span class="legend-item"><span class="legend-swatch" style="background:#e03c3c; width:8px; height:8px; border-radius:50%;"></span>切换至 512890</span>
+          <span class="legend-item"><span class="legend-swatch" style="border-top:2px dashed #07c160;"></span>建仓/满仓创业板 (0.21 / 0.18)</span>
+          <span class="legend-item"><span class="legend-swatch" style="border-top:2px dashed #e03c3c;"></span>止盈/满仓红利 (0.32 / 0.36)</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#07c160; width:8px; height:8px; border-radius:50%;"></span>100% 159915</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#f5a623; width:8px; height:8px; border-radius:50%;"></span>50/50 梯队</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#e03c3c; width:8px; height:8px; border-radius:50%;"></span>100% 512890</span>
         </div>
       </div>
     </div>
@@ -598,7 +730,7 @@
       <div class="panel-header">
         <div>
           <h2 class="panel-title">🎯 参考指数与推荐 ETF 实时看板</h2>
-          <span class="panel-subtitle">创业板指 (399006) · 红利低波 (H30269) · 创业板 ETF (159915) · 红利低波 ETF (512890)</span>
+          <span class="panel-subtitle">创业板指 (399006) · 红利低波价格指数 (H30269) · 创业板 ETF (159915) · 红利低波 ETF (512890)</span>
         </div>
       </div>
       <div class="table-container">
@@ -614,7 +746,7 @@
               <th style="text-align:right">20日涨跌</th>
               <th style="text-align:right">60日涨跌</th>
               <th style="text-align:right">52周区间</th>
-              <th style="text-align:center">状态 / 触发点位参考</th>
+              <th style="text-align:center">当前仓位 / 触发参考</th>
             </tr>
           </thead>
           <tbody id="assetsTableBody">
@@ -628,8 +760,8 @@
     <div class="rankings-panel">
       <div class="panel-header">
         <div>
-          <h2 class="panel-title">📜 历史触发切换记录</h2>
-          <span class="panel-subtitle">自 2014 年有重叠行情以来所有突破 0.19 / 0.34 的风格轮动信号</span>
+          <h2 class="panel-title">📜 策略一历史分档调仓记录（每次触发自动钉钉提醒）</h2>
+          <span class="panel-subtitle">2014 年以来所有 0% ↔ 50% ↔ 100% 梯队切换记录与波段组合收益</span>
         </div>
       </div>
       <div class="table-container">
@@ -640,8 +772,8 @@
               <th style="text-align:right">当日比值 x</th>
               <th style="text-align:right">创业板指 (399006)</th>
               <th style="text-align:right">红利低波 (H30269)</th>
-              <th>策略指令</th>
-              <th style="text-align:right">建仓价 (前复权)</th>
+              <th>分档调仓指令</th>
+              <th style="text-align:right">触发时 ETF 净值</th>
               <th style="text-align:right">持有期</th>
               <th style="text-align:right">波段区间收益</th>
             </tr>
@@ -653,38 +785,42 @@
       </div>
     </div>
 
-    <!-- 策略规则说明 -->
+    <!-- 策略规则说明（修正 H30269 为价格指数） -->
     <div class="rules-box">
-      <h3>📖 策略一核心逻辑说明（创红轮动）</h3>
+      <h3>📖 策略一核心逻辑说明（创红四档梯队轮动）</h3>
       <ul>
-        <li><strong>核心比值定义</strong>：每日跟踪 <code>x = 创业板指(399006) / 中证红利低波全收益(H30269)</code>，衡量高估值成长风格与高股息防守风格的相对强弱周期。</li>
-        <li><strong>极度低估信号（成长接管）</strong>：当 <code>x &lt; 0.19</code> 时，说明创业板相对红利低波极度超跌，策略发出 <strong>全仓买入创业板指数 ETF（推荐 159915）</strong> 指令。</li>
-        <li><strong>极度过热信号（红利防守）</strong>：当 <code>x &gt; 0.34</code> 时，说明创业板相对红利低波阶段性过热，策略发出 <strong>全仓买入红利低波指数 ETF（推荐 512890）</strong> 指令。</li>
-        <li><strong>缓冲持有区（避免频繁磨损）</strong>：当 <code>0.19 ≤ x ≤ 0.34</code> 时，沿用最近一次触发的持仓方向保持不动，彻底过滤震荡市无效换手。</li>
+        <li><strong>核心比值定义（为何不用全收益指数？）</strong>：每日跟踪 <code>x = 创业板指(399006) ÷ 中证红利低波价格指数(H30269)</code>。注意 <code>H30269</code> 是<strong>价格指数</strong>（全收益代码为 <code>H20269</code>），因剔除了每年约 5%~6% 的分红复利，比值 <code>x</code> 才能在十余年间稳定维持在 <code>[0.15, 0.44]</code> 均值回归；而实盘买入 <code>512890</code> ETF 时则自动享受红利再投资超额增厚。</li>
+        <li><strong>四档梯队切换（杜绝 0/100 一刀切心魔）</strong>：
+          <code>x &lt; 0.21</code> 左侧先切入 <strong>50% 创业板 + 50% 红利</strong>；跌破 <code>0.18</code> 再加满至 <strong>100% 创业板 (159915)</strong>；
+          <code>x &gt; 0.32</code> 右侧先止盈至 <strong>50% 创业板 + 50% 红利</strong>；突破 <code>0.36</code> 再切满至 <strong>100% 红利低波 (512890)</strong>。
+        </li>
+        <li><strong>滞回缓冲机制</strong>：在 <code>[0.21, 0.32]</code> 中间带内维持已有仓位不变；2014–2026 近 13 年共仅触发 11 次调仓（平均每年不到 1 次），相比原版 <code>[0.19, 0.34]</code> 一刀切，指数年化从 <code>17.3%</code> 提升至 <code>20.4%</code>，夏普比率从 <code>0.70</code> 提升至 <code>0.81</code>。</li>
+        <li><strong>客观风险提示</strong>：策略仅在股票权益内部轮动，2015 年系统性股灾期间依然经历过约 <code>-43.8%</code> 回撤，务必配合上方仓位配置器控制总资产投入比例（建议 <code>30% ~ 50%</code>）。</li>
       </ul>
     </div>
 
     <!-- ════════════════════════════════════════════════════════════════════ -->
-    <!-- 策略二：国证成长100 vs 国证价值100 最优比例寻优与轮动看板               -->
+    <!-- 策略二：国证成长100 vs 国证价值100 动态滚动分位数轮动                  -->
     <!-- ════════════════════════════════════════════════════════════════════ -->
     <hr class="strategy-divider" id="cni-section">
 
     <div class="etf-hero-sub">
-      <div class="hero-badge">CNI Style Rotation · 14年回测参数寻优</div>
+      <div class="hero-badge">CNI Style Rotation · 动态滚动分位数（抗漂移升级）</div>
       <h2 class="etf-hero-title">国证成长100 vs 国证价值100</h2>
       <p class="etf-hero-subtitle">
-        基于 2012 年底以来 3390 个交易日历史寻优：追踪 <strong>x₂ = 国证成长100 (980080) ÷ 国证价值100 (980081)</strong>，择机全仓买卖 <strong>成长 ETF 易方达 (159259)</strong> 与 <strong>价值 ETF 易方达 (159263)</strong>。
+        针对 <strong>x₂ = 980080 ÷ 980081</strong> 因价值股高分红除权导致的<strong>长期向上漂移</strong>，全面升级为<strong>严格后视滚动分位数动态通道</strong>（零前视偏差），自动适应新周期中枢，择机切换 <strong>成长 ETF 易方达 (159259)</strong> 与 <strong>价值 ETF 易方达 (159263)</strong>。
       </p>
     </div>
 
-    <!-- 比例方案切换条 -->
+    <!-- 方案切换条 -->
     <div class="preset-bar">
       <div class="preset-pills" id="cniPresetPills">
-        <button class="preset-pill active" data-preset="balanced">🥇 均衡风控最优 [1.50, 1.85]</button>
-        <button class="preset-pill" data-preset="low_freq">🏆 极低频高收益 [1.35, 2.60]</button>
-        <button class="preset-pill" data-preset="conservative">🛡️ 低换手稳健 [1.35, 1.90]</button>
+        <button class="preset-pill active" data-preset="rolling_5y_15">🥇 5年滚动分位 [15%, 85%]</button>
+        <button class="preset-pill" data-preset="rolling_5y_10">🏆 5年滚动极值 [10%, 90%]</button>
+        <button class="preset-pill" data-preset="rolling_4y_15">⚡ 4年滚动分位 [15%, 85%]</button>
+        <button class="preset-pill" data-preset="fixed_legacy">📎 原版固定 [1.50, 1.85] (对照)</button>
       </div>
-      <div class="preset-desc-hint" id="cniPresetDesc">兼顾高复利与大幅降回撤，Calmar 风险收益比全场第一</div>
+      <div class="preset-desc-hint" id="cniPresetDesc">近5年(1250日)严格滚动分位，根治固定阈值因比值漂移而老化失效</div>
     </div>
 
     <!-- 策略二核心双卡片 -->
@@ -693,7 +829,7 @@
         <div class="signal-status-box">
           <span class="signal-badge signal-empty">加载中...</span>
         </div>
-        <p class="signal-desc-text">正在读取国证成长100 / 价值100策略决策...</p>
+        <p class="signal-desc-text">正在读取国证成价100滚动分位决策...</p>
       </div>
 
       <div class="etf-card" id="cniRatioCard">
@@ -702,35 +838,35 @@
             <div style="font-size:0.78rem;color:var(--text-muted);font-weight:600;white-space:nowrap;">比值 x₂ = 980080 ÷ 980081</div>
             <div class="ratio-big-num" id="cniRatioValue">--</div>
             <div class="ratio-formula" id="cniRatioFormula">-- ÷ --</div>
-            <div class="reciprocal-chip" id="cniReciprocalChip">等价 价值100 ÷ 成长100 = --</div>
+            <div class="reciprocal-chip" id="cniReciprocalChip">今日动态通道：[-- , --]</div>
           </div>
-          <span class="ratio-rank-chip" id="cniRatioPercentile">历史分位 --</span>
+          <span class="ratio-rank-chip" id="cniRatioPercentile">滚动分位 --</span>
         </div>
 
         <div class="gauge-wrap">
           <div class="gauge-labels-top">
-            <span>买 159259 (成长)</span>
-            <span>缓冲持有区</span>
-            <span>买 159263 (价值)</span>
+            <span id="cniGaugeLblLow">买成长 159259</span>
+            <span>动态缓冲持有区</span>
+            <span id="cniGaugeLblHigh">买价值 159263</span>
           </div>
           <div class="gauge-track" id="cniGaugeTrack">
-            <div class="gauge-seg-cyb" id="cniSegCyb" style="width: 27%;"></div>
-            <div class="gauge-seg-mid" id="cniSegMid" style="width: 15%;"></div>
-            <div class="gauge-seg-hl" id="cniSegHl" style="width: 58%;"></div>
-            <div class="gauge-tick" id="cniTickLow" style="left: 27%;"><span class="gauge-tick-label" id="cniTickLowLabel">1.50</span></div>
-            <div class="gauge-tick" id="cniTickHigh" style="left: 42%;"><span class="gauge-tick-label" id="cniTickHighLabel">1.85</span></div>
+            <div class="gauge-seg-cyb" id="cniSegCyb" style="width: 15%;"></div>
+            <div class="gauge-seg-mid" id="cniSegMid" style="width: 70%;"></div>
+            <div class="gauge-seg-hl" id="cniSegHl" style="width: 15%;"></div>
+            <div class="gauge-tick" id="cniTickLow" style="left: 15%;"><span class="gauge-tick-label" id="cniTickLowLabel">15%</span></div>
+            <div class="gauge-tick" id="cniTickHigh" style="left: 85%;"><span class="gauge-tick-label" id="cniTickHighLabel">85%</span></div>
             <div class="gauge-pointer" id="cniGaugePointer" style="left: 50%;"></div>
           </div>
         </div>
 
         <div class="perf-grid">
           <div class="perf-item">
-            <div class="perf-item-title" id="cniDistLowTitle">距全仓买 159259</div>
+            <div class="perf-item-title" id="cniDistLowTitle">距今日动态买成长下轨</div>
             <div class="perf-item-val" id="cniDistLowPct" style="color:#07c160;">--</div>
             <div class="perf-item-sub" id="cniDistLowDesc">--</div>
           </div>
           <div class="perf-item">
-            <div class="perf-item-title" id="cniDistHighTitle">距全仓买 159263</div>
+            <div class="perf-item-title" id="cniDistHighTitle">距今日动态买价值上轨</div>
             <div class="perf-item-val" id="cniDistHighPct" style="color:var(--accent);">--</div>
             <div class="perf-item-sub" id="cniDistHighDesc">--</div>
           </div>
@@ -738,32 +874,32 @@
       </div>
     </div>
 
-    <!-- 策略二 14 年指数回测绩效条 -->
+    <!-- 策略二回测绩效条 -->
     <div class="bt-stats-grid">
       <div class="bt-stat-card">
-        <div class="bt-stat-label">14年轮动累计收益 (指数)</div>
+        <div class="bt-stat-label">全期轮动收益 (指数含费)</div>
         <div class="bt-stat-value" id="cniBtTotalReturn" style="color:#07c160;">--</div>
-        <div class="bt-stat-sub" id="cniBtDateRange">2012-12-31 起无前视回测</div>
+        <div class="bt-stat-sub" id="cniBtDateRange">严格无前视滚动回测</div>
       </div>
       <div class="bt-stat-card">
-        <div class="bt-stat-label">年化复利 (CAGR)</div>
+        <div class="bt-stat-label">全期年化 CAGR / 夏普</div>
         <div class="bt-stat-value" id="cniBtCagr" style="color:var(--accent);">--</div>
         <div class="bt-stat-sub" id="cniBtSharpe">夏普 -- · Calmar --</div>
       </div>
       <div class="bt-stat-card">
-        <div class="bt-stat-label">区间最大回撤</div>
+        <div class="bt-stat-label">全期最大回撤 / 调仓</div>
         <div class="bt-stat-value" id="cniBtMaxDd" style="color:#e03c3c;">--</div>
-        <div class="bt-stat-sub" id="cniBtSwitchCount">区间调仓 -- 次</div>
+        <div class="bt-stat-sub" id="cniBtSwitchCount">全期调仓 -- 次</div>
       </div>
       <div class="bt-stat-card">
-        <div class="bt-stat-label">同期纯持有 成长100</div>
-        <div class="bt-stat-value" id="cniBtGroBench">--</div>
-        <div class="bt-stat-sub">980080 买入并持有</div>
+        <div class="bt-stat-label">2020~今 近7年年化</div>
+        <div class="bt-stat-value" id="cniBtRecentCagr" style="color:#07c160;">--</div>
+        <div class="bt-stat-sub" id="cniBtRecentDd">近7年最大回撤 --</div>
       </div>
       <div class="bt-stat-card">
-        <div class="bt-stat-label">同期纯持有 价值100</div>
-        <div class="bt-stat-value" id="cniBtValBench">--</div>
-        <div class="bt-stat-sub">980081 买入并持有</div>
+        <div class="bt-stat-label">同期纯持 成长 / 价值</div>
+        <div class="bt-stat-value" id="cniBtGroBench" style="font-size:1.15rem;">--</div>
+        <div class="bt-stat-sub" id="cniBtValBench">价格指数基准对照</div>
       </div>
     </div>
 
@@ -771,43 +907,43 @@
       <span>📌 <strong>ETF 实盘上市期参考：</strong>159263（价值ETF易方达，2025-07-08 上市）与 159259（成长ETF易方达，2025-08-28 上市）重叠期真实净值对比加载中...</span>
     </div>
 
-    <!-- 最优比例寻优对比表 -->
+    <!-- 滚动分位 vs 固定阈值横向对比榜 -->
     <div class="rankings-panel">
       <div class="panel-header">
         <div>
-          <h2 class="panel-title">🔬 最优比例寻优对比榜 (2012-12-31 ~ 今日)</h2>
-          <span class="panel-subtitle">综合累计收益、最大回撤、Calmar 风险收益比与调仓次数，回答“哪个比例效果最好”</span>
+          <h2 class="panel-title">🔬 动态滚动分位 vs 原版固定阈值对比榜</h2>
+          <span class="panel-subtitle">所有滚动方案在 4~5 年窗口 [10%/90% ~ 20%/80%] 均呈现宽阔参数高原，无边界过拟合悬崖</span>
         </div>
       </div>
       <div class="table-container">
         <table class="rank-table">
           <thead>
             <tr>
-              <th>方案定位</th>
-              <th style="text-align:center">成长/价值 阈值</th>
-              <th style="text-align:center">等价 价值/成长</th>
-              <th style="text-align:right">累计收益</th>
-              <th style="text-align:right">年化 CAGR</th>
-              <th style="text-align:right">最大回撤</th>
-              <th style="text-align:right">夏普</th>
-              <th style="text-align:right">Calmar</th>
-              <th style="text-align:center">调仓次数</th>
+              <th>方案名称</th>
+              <th style="text-align:center">触发规则</th>
+              <th style="text-align:center">今日实时通道</th>
+              <th style="text-align:right">全期累计</th>
+              <th style="text-align:right">全期年化</th>
+              <th style="text-align:right">全期回撤</th>
+              <th style="text-align:right">2020~今年化</th>
+              <th style="text-align:right">夏普 / Calmar</th>
+              <th style="text-align:center">调仓</th>
               <th style="text-align:center">当前建议</th>
             </tr>
           </thead>
           <tbody id="cniOptTableBody">
-            <tr><td colspan="10" style="text-align:center;padding:32px;color:var(--text-muted);">正在加载寻优排行榜...</td></tr>
+            <tr><td colspan="10" style="text-align:center;padding:32px;color:var(--text-muted);">正在加载方案对比榜...</td></tr>
           </tbody>
         </table>
       </div>
     </div>
 
-    <!-- 策略二历史比值走势图 -->
+    <!-- 策略二历史比值与动态通道走势图 -->
     <div class="rankings-panel">
       <div class="panel-header">
         <div>
-          <h2 class="panel-title">📈 国证成长100 / 国证价值100 比值 (x₂) 14年走势</h2>
-          <span class="panel-subtitle" id="cniChartSubtitle">虚线随所选方案动态切换：&lt; 1.50 全仓 159259，&gt; 1.85 全仓 159263</span>
+          <h2 class="panel-title">📈 国证成长100 / 国证价值100 比值 (x₂) 与动态滚动通道</h2>
+          <span class="panel-subtitle" id="cniChartSubtitle">绿色/红色虚线随近5年滚动窗口动态上移，自动追踪比值漂移中枢</span>
         </div>
         <div class="panel-filters" id="cniChartRangeFilters">
           <button class="filter-btn" data-range="3m">近3月</button>
@@ -823,8 +959,8 @@
         </div>
         <div class="chart-legend">
           <span class="legend-item"><span class="legend-swatch" style="background:#e85d3a;"></span>比值 x₂ = 980080 / 980081</span>
-          <span class="legend-item"><span class="legend-swatch" style="border-top:2px dashed #07c160;"></span>买入成长阈值 (159259)</span>
-          <span class="legend-item"><span class="legend-swatch" style="border-top:2px dashed #e03c3c;"></span>买入价值阈值 (159263)</span>
+          <span class="legend-item"><span class="legend-swatch" style="border-top:2px dashed #07c160;"></span>买成长下轨 (动态/固定)</span>
+          <span class="legend-item"><span class="legend-swatch" style="border-top:2px dashed #e03c3c;"></span>买价值上轨 (动态/固定)</span>
           <span class="legend-item"><span class="legend-swatch" style="background:#07c160; width:8px; height:8px; border-radius:50%;"></span>切换至 159259</span>
           <span class="legend-item"><span class="legend-swatch" style="background:#e03c3c; width:8px; height:8px; border-radius:50%;"></span>切换至 159263</span>
         </div>
@@ -852,7 +988,7 @@
               <th style="text-align:right">20日涨跌</th>
               <th style="text-align:right">60日涨跌</th>
               <th style="text-align:right">52周区间</th>
-              <th style="text-align:center">状态 / 触发点位参考</th>
+              <th style="text-align:center">状态 / 动态触发参考</th>
             </tr>
           </thead>
           <tbody id="cniAssetsTableBody">
@@ -867,7 +1003,7 @@
       <div class="panel-header">
         <div>
           <h2 class="panel-title">📜 国证成价100 历史触发切换记录</h2>
-          <span class="panel-subtitle" id="cniSwitchesSubtitle">按当前选中比例方案统计（2012-12-31 至今）</span>
+          <span class="panel-subtitle" id="cniSwitchesSubtitle">按当前选中方案统计（每次切换同步钉钉提醒）</span>
         </div>
       </div>
       <div class="table-container">
@@ -875,7 +1011,7 @@
           <thead>
             <tr>
               <th>触发日期</th>
-              <th style="text-align:right">当日比值 x₂</th>
+              <th style="text-align:right">当日比值 x₂ (分位)</th>
               <th style="text-align:right">成长100 (980080)</th>
               <th style="text-align:right">价值100 (980081)</th>
               <th>策略指令</th>
@@ -892,12 +1028,11 @@
     </div>
 
     <div class="rules-box">
-      <h3>📖 策略二寻优结论与交易映射说明</h3>
+      <h3>📖 策略二升级说明（为何用 5 年滚动分位数取代写死阈值？）</h3>
       <ul>
-        <li><strong>比例怎么看最顺手？</strong>若按 <code>x₂ = 国证成长100(980080) ÷ 国证价值100(980081)</code>（与上方“创业板÷红利低波”方向一致），均衡风控最优阈值为 <code>[1.50, 1.85]</code>：<code>x₂ &lt; 1.50</code> 买成长 <code>159259</code>，<code>x₂ &gt; 1.85</code> 买价值 <code>159263</code>。</li>
-        <li><strong>若习惯用“价值 ÷ 成长”</strong>：数学上完全等价于 <code>价值100 ÷ 成长100 &lt; 0.5405</code> 时买价值 <code>159263</code>，<code>&gt; 0.6667</code> 时买成长 <code>159259</code>（整数近似 <code>[0.54, 0.65]</code> 在 14 年中同样可取得 <code>+1897%</code> 收益、仅 <code>-39.6%</code> 回撤）。</li>
-        <li><strong>为什么优先推荐 [1.50, 1.85] 而非极端 [1.35, 2.60]？</strong><code>[1.35, 2.60]</code> 虽然 14 年累计收益略高（<code>+2238%</code>），但 2015 年顶部未躲开导致最大回撤达 <code>-56.28%</code>；而 <code>[1.50, 1.85]</code> 成功避开 2015 股灾、2020 泡沫与 2025 年中成长回调，最大回撤收窄至 <code>-38.14%</code>，且 2013–2019 与 2020–2026 前后两半程样本外均跑赢基准，Calmar 风险收益比第一。</li>
-        <li><strong>分红增厚提示</strong>：<code>980080 / 980081</code> 为价格指数，实际交易 <code>159263（价值ETF）</code> 与 <code>159259（成长ETF）</code> 时，价值端因高股息派息往往能获得额外的股息超额收益。</li>
+        <li><strong>根治长期单边漂移</strong>：<code>980081</code>（国证价值100）为价格指数，每年 ~4%–5% 高股息除权扣除后，<code>x₂ = 980080 ÷ 980081</code> 过去 14 年以 <code>+0.08/年</code> 斜率单边上移（周期底部从 <code>0.89</code> 抬升至 <code>1.49</code>，顶部从 <code>1.93</code> 抬升至 <code>4.05</code>）。写死 <code>[1.50, 1.85]</code> 未来极易永久锁死在价值端。</li>
+        <li><strong>零前视偏差与宽参数高原</strong>：默认方案 <code>5年滚动分位 [15%, 85%]</code> 每日仅使用<strong>过去 1250 个交易日</strong>计算分位点，无需预知未来；实测 <code>10%/90%</code>、<code>15%/85%</code>、<code>20%/80%</code> 及 4 年窗口均稳定取得 <code>20%~24%</code> 指数年化、2020–2026 近 7 年最大回撤仅 <code>-22.97%</code>，彻底消除过拟合悬崖。</li>
+        <li><strong>实盘注意事项</strong>：<code>159259 / 159263</code> 于 2025 年 7–8 月方才上市，历史长周期回测包含指数发布前回溯期，实盘建议以策略一（创红分档）为主仓，策略二作为辅助交叉验证。</li>
       </ul>
     </div>
   </main>
@@ -919,11 +1054,11 @@
         <li><a href="index.html#articles">文章</a></li>
         <li><a href="index.html#about">关于</a></li>
       </ul>
-      <p class="footer-copy">&copy; 2026 科技马前卒 · 创业板 vs 红利低波轮动策略</p>
+      <p class="footer-copy">&copy; 2026 科技马前卒 · 风格比值轮动策略</p>
     </div>
   </footer>
 
   <script src="js/main.js?v=3"></script>
-  <script src="js/style_rotation.js?v=2"></script>
+  <script src="js/style_rotation.js?v=3"></script>
 </body>
 </html>

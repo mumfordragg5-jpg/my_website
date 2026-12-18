@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-风格比值轮动量化策略脚本（创红轮动 + 国证成价100轮动）
-======================================================
+风格比值轮动量化策略脚本（创红分档轮动 + 国证成价100滚动分位轮动）
+====================================================================
 包含两套大波段风格比值轮动模型：
-  1. 创业板指(399006) / 红利低波(H30269)
-     - x < 0.19：全仓买入创业板 ETF（159915）
-     - x > 0.34：全仓买入红利低波 ETF（512890）
-     - 0.19 <= x <= 0.34：缓冲持有，沿用上次触发方向
-  2. 国证成长100(980080) / 国证价值100(980081)
-     - 默认均衡风控最优区间 [1.50, 1.85]（14年 Calmar 比率第一，等价价值/成长 [0.5405, 0.6667]）
-     - 另提供极低频高弹性 [1.35, 2.60]、低换手稳健 [1.35, 1.90] 等寻优预设与全量寻优榜
+  1. 创业板指(399006) / 中证红利低波价格指数(H30269) — 四档梯队切换
+     - x < 0.18：100% 创业板 ETF（159915）
+     - 0.18 <= x < 0.21：由红利端向下突破时，先切至 50% 创业板 + 50% 红利低波
+     - 0.32 < x <= 0.36：由创业板端向上突破时，先止盈至 50% 创业板 + 50% 红利低波
+     - x > 0.36：100% 红利低波 ETF（512890）
+     - 中间缓冲带保持当前档位不变，避免频繁换手磨损，同时保留原版 [0.19, 0.34] 对照指标
+  2. 国证成长100(980080) / 国证价值100(980081) — 滚动分位数动态阈值（根治单边向上漂移）
+     - 默认推荐：5年滚动分位 [15%, 85%]（近 1250 交易日严格滚动后视，零前视偏差）
+     - 另提供：5年滚动极值 [10%, 90%]、4年滚动分位 [15%, 85%] 与原版固定阈值 [1.50, 1.85] 对照
      - 对应买卖：成长 ETF 易方达（159259） / 价值 ETF 易方达（159263）
 
 运行示例：
   python scripts/quantum_style_rotation.py --once --no-publish
-  python scripts/quantum_style_rotation.py --once --date 2026-05-07 --no-publish --no-notify
+  python scripts/quantum_style_rotation.py --once --date 2026-11-16 --no-publish --no-notify
 """
 
 from __future__ import annotations
@@ -33,6 +35,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+import numpy as np
 import pandas as pd
 import requests
 
@@ -42,17 +45,23 @@ import requests
 
 TZ_CN = datetime.timezone(datetime.timedelta(hours=8))
 
-# 策略一：创业板 vs 红利低波
-LOW_THRESHOLD = 0.19
-HIGH_THRESHOLD = 0.34
+# 策略一：创业板 vs 红利低波（分档梯队切换 + 原版一刀切对照）
+TIER_LOW_1 = 0.21    # 向下跌破 0.21：从 100% 红利切入 50% 创业板 + 50% 红利
+TIER_LOW_2 = 0.18    # 向下跌破 0.18：加满至 100% 创业板
+TIER_HIGH_1 = 0.32   # 向上突破 0.32：从 100% 创业板止盈至 50% 创业板 + 50% 红利
+TIER_HIGH_2 = 0.36   # 向上突破 0.36：切满至 100% 红利低波
+
+CLASSIC_LOW_THRESHOLD = 0.19
+CLASSIC_HIGH_THRESHOLD = 0.34
 NEAR_PCT = 5.0
+COMMISSION_RATE = 0.0002  # 单边交易费率（万二）
 
 INDEX_CYB_CODE = "399006"
 INDEX_HL_CODE = "H30269"
 ETF_CYB_CODE = "159915"
 ETF_HL_CODE = "512890"
 
-# 策略二：国证成长100 vs 国证价值100
+# 策略二：国证成长100 vs 国证价值100（动态滚动分位数为主，保留固定阈值对照）
 INDEX_CNI_G_CODE = "980080"
 INDEX_CNI_V_CODE = "980081"
 ETF_CNI_G_CODE = "159259"
@@ -60,28 +69,46 @@ ETF_CNI_V_CODE = "159263"
 
 CNI_PRESETS: List[Dict[str, Any]] = [
     {
-        "key": "balanced",
-        "label": "均衡风控最优 [1.50, 1.85]",
-        "badge": "推荐 · Calmar 第一",
+        "key": "rolling_5y_15",
+        "mode": "rolling",
+        "label": "5年滚动分位 [15%, 85%]",
+        "badge": "推荐 · 抗漂移自适应",
+        "window": 1250,
+        "min_periods": 250,
+        "q_low": 15.0,
+        "q_high": 85.0,
+        "desc": "近5年(1250日)严格滚动分位，自动跟随比值中枢上移，根治价值除权导致的固定阈值失效",
+    },
+    {
+        "key": "rolling_5y_10",
+        "mode": "rolling",
+        "label": "5年滚动极值 [10%, 90%]",
+        "badge": "高夏普 · 极低频",
+        "window": 1250,
+        "min_periods": 250,
+        "q_low": 10.0,
+        "q_high": 90.0,
+        "desc": "仅在近5年极端10%/90%分位触发切换，夏普与Calmar均优，适合追求极简低换手投资者",
+    },
+    {
+        "key": "rolling_4y_15",
+        "mode": "rolling",
+        "label": "4年滚动分位 [15%, 85%]",
+        "badge": "中周期自适应",
+        "window": 1000,
+        "min_periods": 250,
+        "q_low": 15.0,
+        "q_high": 85.0,
+        "desc": "近4年(1000日)滚动窗口，贴合A股3-4年风格轮动节奏，切换更灵敏",
+    },
+    {
+        "key": "fixed_legacy",
+        "mode": "fixed",
+        "label": "原版固定阈值 [1.50, 1.85]",
+        "badge": "历史对照 · 存在漂移风险",
         "low": 1.50,
         "high": 1.85,
-        "desc": "兼顾高复利与大幅降回撤，前后半程样本外均稳健跑赢大盘",
-    },
-    {
-        "key": "low_freq",
-        "label": "极低频高收益 [1.35, 2.60]",
-        "badge": "14年仅 3 次调仓",
-        "low": 1.35,
-        "high": 2.60,
-        "desc": "只在极端大拐点切换，累计弹性最大但 2015 年顶部回撤较深",
-    },
-    {
-        "key": "conservative",
-        "label": "低换手稳健 [1.35, 1.90]",
-        "badge": "低频 · 控回撤",
-        "low": 1.35,
-        "high": 1.90,
-        "desc": "仅在核心波段切换 5 次，兼顾低换手与较高夏普比率",
+        "desc": "原版绝对数值阈值（仅作历史对照；因980081价格指数不含分红，未来比值中枢上移后易失效）",
     },
 ]
 
@@ -90,7 +117,7 @@ ASSET_META: Dict[str, Dict[str, str]] = {
         "name": "创业板指",
         "secid": "0.399006",
         "tx_symbol": "sz399006",
-        "role": "基准指数（比值分子）",
+        "role": "基准指数（比值分子 · 价格指数）",
         "kind": "index",
         "source": "eastmoney",
     },
@@ -98,7 +125,7 @@ ASSET_META: Dict[str, Dict[str, str]] = {
         "name": "红利低波",
         "secid": "2.H30269",
         "tx_symbol": "",
-        "role": "基准指数（比值分母）",
+        "role": "基准指数（比值分母 · 价格指数）",
         "kind": "index",
         "source": "eastmoney",
     },
@@ -106,7 +133,7 @@ ASSET_META: Dict[str, Dict[str, str]] = {
         "name": "创业板 ETF",
         "secid": "0.159915",
         "tx_symbol": "sz159915",
-        "role": f"x < {LOW_THRESHOLD:.2f} 全仓推荐",
+        "role": f"x < {TIER_LOW_1:.2f} 建50% / < {TIER_LOW_2:.2f} 满100%",
         "kind": "etf",
         "source": "eastmoney",
     },
@@ -114,7 +141,7 @@ ASSET_META: Dict[str, Dict[str, str]] = {
         "name": "红利低波 ETF",
         "secid": "1.512890",
         "tx_symbol": "sh512890",
-        "role": f"x > {HIGH_THRESHOLD:.2f} 全仓推荐",
+        "role": f"x > {TIER_HIGH_1:.2f} 切50% / > {TIER_HIGH_2:.2f} 满100%",
         "kind": "etf",
         "source": "eastmoney",
     },
@@ -138,7 +165,7 @@ ASSET_META: Dict[str, Dict[str, str]] = {
         "name": "成长 ETF 易方达",
         "secid": "0.159259",
         "tx_symbol": "sz159259",
-        "role": "成长低估（x₂ < 下限）全仓推荐",
+        "role": "滚动分位跌破下轨 → 全仓推荐",
         "kind": "etf",
         "source": "tencent",
     },
@@ -146,7 +173,7 @@ ASSET_META: Dict[str, Dict[str, str]] = {
         "name": "价值 ETF 易方达",
         "secid": "0.159263",
         "tx_symbol": "sz159263",
-        "role": "价值低估（x₂ > 上限）全仓推荐",
+        "role": "滚动分位突破上轨 → 全仓推荐",
         "kind": "etf",
         "source": "tencent",
     },
@@ -392,7 +419,6 @@ def fetch_realtime_quotes() -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
     quotes: Dict[str, Dict[str, Any]] = {}
     quote_trade_date: Optional[str] = None
 
-    # 1. 腾讯财经实时快照（覆盖所有深沪 ETF 及 399006）
     tx_codes = [c for c, m in ASSET_META.items() if m["tx_symbol"]]
     tx_query = ",".join(ASSET_META[c]["tx_symbol"] for c in tx_codes)
     try:
@@ -428,7 +454,6 @@ def fetch_realtime_quotes() -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
     except Exception as exc:
         logging.warning("腾讯实时快照获取异常: %s", exc)
 
-    # 2. 东方财富补充（尤其 H30269 及缺失标的）
     em_codes = [c for c, m in ASSET_META.items() if m["secid"] and (c == INDEX_HL_CODE or c not in quotes)]
     if em_codes:
         secids = ",".join(ASSET_META[c]["secid"] for c in em_codes)
@@ -455,7 +480,6 @@ def fetch_realtime_quotes() -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
         except Exception as exc:
             logging.warning("东方财富实时快照获取异常: %s", exc)
 
-    # 3. 国证指数官网实时分钟快照（980080 / 980081）
     for cni_code in (INDEX_CNI_G_CODE, INDEX_CNI_V_CODE):
         try:
             resp = _http_get(
@@ -463,7 +487,8 @@ def fetch_realtime_quotes() -> Tuple[Dict[str, Dict[str, Any]], Optional[str]]:
                 params={"indexCode": cni_code},
                 timeout=8,
             ).json()
-            rows = (resp.get("data") or {}).get("data") or []
+            raw_rows = (resp.get("data") or {}).get("data") or []
+            rows = [r for r in raw_rows if r and len(r) > 1 and r[1] is not None]
             if rows:
                 last = rows[-1]
                 cur_p = float(last[1])
@@ -519,7 +544,6 @@ def merge_realtime_into_kline(
 
     last_date = sliced["date"].iloc[-1]
     if last_date == effective_date:
-        # 国证指数分钟快照不含收盘后正式清算价，若官方日线已入库当日则仅保留官方收盘价
         if not quote.get("prefer_daily_close"):
             sliced.loc[sliced.index[-1], "close"] = price
             sliced.loc[sliced.index[-1], "high"] = max(float(sliced["high"].iloc[-1]), high_p)
@@ -532,7 +556,7 @@ def merge_realtime_into_kline(
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# 🧠  通用比值轮动引擎（支持多策略共用 & 网格寻优）
+# 🧠  通用指标与资产行构建
 # ════════════════════════════════════════════════════════════════════════════
 
 def _pct_change(series: pd.Series, periods: int) -> Optional[float]:
@@ -548,7 +572,7 @@ def _build_asset_row(
     df: pd.DataFrame,
     quote: Optional[Dict[str, Any]],
     is_today: bool,
-    target_etf: Optional[str],
+    target_weights: Dict[str, float],
     role_override: str,
     trigger_hint: str,
     status_override: Optional[str] = None,
@@ -569,13 +593,18 @@ def _build_asset_row(
     high_52w = round(float(recent_250["high"].max()), dec)
     low_52w = round(float(recent_250["low"].min()), dec)
 
-    is_target = (code == target_etf)
+    w = float(target_weights.get(code, 0.0))
+    is_target = w > 0.0
     if status_override:
         status = status_override
     elif meta["kind"] == "index":
         status = "比值基准"
+    elif w >= 0.99:
+        status = "★ 当前 100% 满仓"
+    elif w > 0.01:
+        status = f"⚖️ 当前 {int(round(w * 100))}% 仓位"
     else:
-        status = "★ 当前全仓持仓" if is_target else "空仓待机"
+        status = "空仓待机"
 
     return {
         "code": code,
@@ -589,33 +618,75 @@ def _build_asset_row(
         "pct_60": pct_60,
         "high_52w": high_52w,
         "low_52w": low_52w,
+        "target_weight": round(w, 2),
         "is_target": is_target,
         "status": status,
         "trigger_hint": trigger_hint,
     }
 
 
-def _evaluate_index_rotation_metrics(
-    overlap_dates: List[str],
-    num_map: Dict[str, float],
-    den_map: Dict[str, float],
-    low_th: float,
-    high_th: float,
-    low_code: str,
-    high_code: str,
-    commission_rate: float = 0.0002,
+def _calc_perf_stats(nav: float, max_dd: float, rets: List[float], start_date: str, end_date: str) -> Dict[str, float]:
+    years = max(
+        (datetime.datetime.strptime(end_date, "%Y-%m-%d") - datetime.datetime.strptime(start_date, "%Y-%m-%d")).days / 365.25,
+        0.1,
+    )
+    cagr = (math.pow(nav, 1.0 / years) - 1.0) * 100.0 if nav > 0 else 0.0
+    if rets:
+        mean_r = sum(rets) / len(rets)
+        std_r = math.sqrt(sum((x - mean_r) ** 2 for x in rets) / len(rets))
+        sharpe = (mean_r * 252.0 - 0.02) / (std_r * math.sqrt(252.0)) if std_r > 0 else 0.0
+    else:
+        sharpe = 0.0
+    calmar = cagr / abs(max_dd * 100.0) if max_dd < 0 else 0.0
+    return {
+        "total_return_pct": round((nav - 1.0) * 100.0, 2),
+        "cagr_pct": round(cagr, 2),
+        "max_drawdown_pct": round(max_dd * 100.0, 2),
+        "sharpe_ratio": round(sharpe, 3),
+        "calmar_ratio": round(calmar, 3),
+    }
+
+
+# ════════════════════════════════════════════════════════════════════════════
+# 1️⃣  策略一核心引擎：创红比值四档梯队切换（0% / 50% / 100%）
+# ════════════════════════════════════════════════════════════════════════════
+
+def _s1_weight_label(cyb_w: float) -> str:
+    if cyb_w >= 0.99:
+        return f"100% 创业板 ({ETF_CYB_CODE})"
+    if cyb_w <= 0.01:
+        return f"100% 红利低波 ({ETF_HL_CODE})"
+    return f"50% 创业板 + 50% 红利"
+
+
+def _s1_holding_tag(cyb_w: float) -> str:
+    if cyb_w >= 0.99:
+        return ETF_CYB_CODE
+    if cyb_w <= 0.01:
+        return ETF_HL_CODE
+    return "MIX_50"
+
+
+def _simulate_tiered_series(
+    dates: List[str],
+    signal_num: Dict[str, float],
+    signal_den: Dict[str, float],
+    trade_low: Dict[str, float],
+    trade_high: Dict[str, float],
+    l1: float,
+    l2: float,
+    h1: float,
+    h2: float,
+    init_cyb_w: float,
+    comm: float = COMMISSION_RATE,
 ) -> Dict[str, Any]:
-    """基于指数日线做无前视偏差全历史回测，返回收益/回撤/夏普/Calmar 等指标。"""
-    if len(overlap_dates) < 2:
+    """给定交易日序列与初始创业板权重，做无前视、含自然漂移与双边手续费的分档回测。"""
+    if len(dates) < 2:
         return {}
 
-    r0 = num_map[overlap_dates[0]] / den_map[overlap_dates[0]]
-    if r0 < low_th:
-        state = low_code
-    elif r0 > high_th:
-        state = high_code
-    else:
-        state = low_code if r0 < (low_th + high_th) / 2.0 else high_code
+    target_w = init_cyb_w
+    w_low_cur = init_cyb_w
+    w_high_cur = 1.0 - init_cyb_w
 
     nav = 1.0
     peak = 1.0
@@ -623,125 +694,162 @@ def _evaluate_index_rotation_metrics(
     switches = 0
     rets: List[float] = []
 
-    for i in range(1, len(overlap_dates)):
-        prev_d, d = overlap_dates[i - 1], overlap_dates[i]
-        ret = (
-            num_map[d] / num_map[prev_d] - 1.0
-            if state == low_code
-            else den_map[d] / den_map[prev_d] - 1.0
-        )
-        rets.append(ret)
-        nav *= (1.0 + ret)
+    for i in range(1, len(dates)):
+        prev_d, d = dates[i - 1], dates[i]
+        r_low = trade_low[d] / trade_low[prev_d] - 1.0
+        r_high = trade_high[d] / trade_high[prev_d] - 1.0
+        port_ret = w_low_cur * r_low + w_high_cur * r_high
+        rets.append(port_ret)
+        nav *= (1.0 + port_ret)
+
+        v_low = w_low_cur * (1.0 + r_low)
+        v_high = w_high_cur * (1.0 + r_high)
+        v_tot = v_low + v_high
+        if v_tot > 0:
+            w_low_cur = v_low / v_tot
+            w_high_cur = v_high / v_tot
+
         if nav > peak:
             peak = nav
         dd = nav / peak - 1.0
         if dd < max_dd:
             max_dd = dd
 
-        ratio = num_map[d] / den_map[d]
-        new_state = low_code if ratio < low_th else (high_code if ratio > high_th else state)
-        if new_state != state:
-            nav *= (1.0 - commission_rate)
+        ratio = signal_num[d] / signal_den[d]
+        new_w = target_w
+        if ratio < l2:
+            new_w = 1.0
+        elif ratio < l1:
+            new_w = max(target_w, 0.5)
+        elif ratio > h2:
+            new_w = 0.0
+        elif ratio > h1:
+            new_w = min(target_w, 0.5)
+
+        if abs(new_w - target_w) > 1e-6:
+            turnover = abs(new_w - w_low_cur)
+            # 卖出 + 买入双边万二费率
+            nav *= (1.0 - comm * turnover * 2.0)
             switches += 1
-            state = new_state
+            target_w = new_w
+            w_low_cur = new_w
+            w_high_cur = 1.0 - new_w
 
-    bt_start, bt_end = overlap_dates[0], overlap_dates[-1]
-    years = max(
-        (datetime.datetime.strptime(bt_end, "%Y-%m-%d") - datetime.datetime.strptime(bt_start, "%Y-%m-%d")).days / 365.25,
-        0.1,
-    )
-    cagr = (math.pow(nav, 1.0 / years) - 1.0) * 100.0 if nav > 0 else 0.0
-    mean_r = sum(rets) / len(rets)
-    std_r = math.sqrt(sum((x - mean_r) ** 2 for x in rets) / len(rets))
-    sharpe = (mean_r * 252.0 - 0.02) / (std_r * math.sqrt(252.0)) if std_r > 0 else 0.0
-    calmar = cagr / abs(max_dd * 100.0) if max_dd < 0 else 0.0
-    bh_num = (num_map[bt_end] / num_map[bt_start] - 1.0) * 100.0
-    bh_den = (den_map[bt_end] / den_map[bt_start] - 1.0) * 100.0
-
+    bt_start, bt_end = dates[0], dates[-1]
+    stats = _calc_perf_stats(nav, max_dd, rets, bt_start, bt_end)
+    ret_low = (trade_low[bt_end] / trade_low[bt_start] - 1.0) * 100.0
+    ret_high = (trade_high[bt_end] / trade_high[bt_start] - 1.0) * 100.0
     return {
         "start_date": bt_start,
         "end_date": bt_end,
-        "total_return_pct": round((nav - 1.0) * 100.0, 2),
-        "cagr_pct": round(cagr, 2),
-        "max_drawdown_pct": round(max_dd * 100.0, 2),
-        "sharpe_ratio": round(sharpe, 3),
-        "calmar_ratio": round(calmar, 3),
+        "strategy_total_return_pct": stats["total_return_pct"],
+        "strategy_cagr_pct": stats["cagr_pct"],
+        "strategy_max_drawdown_pct": stats["max_drawdown_pct"],
+        "sharpe_ratio": stats["sharpe_ratio"],
+        "calmar_ratio": stats["calmar_ratio"],
+        "etf_low_return_pct": round(ret_low, 2),
+        "etf_high_return_pct": round(ret_high, 2),
         "switch_count": switches,
-        "benchmark_num_return_pct": round(bh_num, 2),
-        "benchmark_den_return_pct": round(bh_den, 2),
     }
 
 
-def compute_ratio_rotation_core(
+def compute_s1_tiered_rotation(
     overlap_dates: List[str],
-    num_map: Dict[str, float],
-    den_map: Dict[str, float],
-    etf_low_map: Dict[str, float],
-    etf_high_map: Dict[str, float],
-    num_code: str,
-    den_code: str,
-    low_etf_code: str,
-    high_etf_code: str,
-    low_th: float,
-    high_th: float,
-    near_pct: float = 5.0,
-    allow_untriggered_start: bool = True,
+    cyb_map: Dict[str, float],
+    hl_map: Dict[str, float],
+    etf_cyb_map: Dict[str, float],
+    etf_hl_map: Dict[str, float],
+    l1: float = TIER_LOW_1,
+    l2: float = TIER_LOW_2,
+    h1: float = TIER_HIGH_1,
+    h2: float = TIER_HIGH_2,
+    near_pct: float = NEAR_PCT,
 ) -> Dict[str, Any]:
-    """给定阈值对 (low_th, high_th)，执行状态机回溯、阈值距离与资产对比计算。"""
-    holding: Optional[str] = None
-    if not allow_untriggered_start and overlap_dates:
-        r0 = num_map[overlap_dates[0]] / den_map[overlap_dates[0]]
-        if r0 < low_th:
-            holding = low_etf_code
-        elif r0 > high_th:
-            holding = high_etf_code
-        else:
-            holding = low_etf_code if r0 < (low_th + high_th) / 2.0 else high_etf_code
+    """策略一：创红比值四档梯队切换引擎（0% / 50% / 100%）。"""
+    r0 = cyb_map[overlap_dates[0]] / hl_map[overlap_dates[0]]
+    if r0 < l2:
+        init_w = 1.0
+    elif r0 > h2:
+        init_w = 0.0
+    elif r0 < l1:
+        init_w = 0.5
+    elif r0 > h1:
+        init_w = 0.5
+    else:
+        init_w = 0.0 if r0 >= (l1 + h1) / 2.0 else 1.0
 
-    prev_holding: Optional[str] = None
+    cur_w = init_w
+    prev_w = init_w
     switches: List[Dict[str, Any]] = []
     history_series: List[List[Any]] = []
+    state_by_date: Dict[str, float] = {}
 
     for idx, d in enumerate(overlap_dates):
-        num_p = float(num_map[d])
-        den_p = float(den_map[d])
-        ratio = num_p / den_p if den_p > 0 else 0.0
+        cyb_p = float(cyb_map[d])
+        hl_p = float(hl_map[d])
+        ratio = cyb_p / hl_p if hl_p > 0 else 0.0
 
-        prev_state_today = holding
-        if ratio < low_th:
-            new_holding = low_etf_code
-        elif ratio > high_th:
-            new_holding = high_etf_code
-        else:
-            new_holding = holding
+        prev_today = cur_w
+        new_w = cur_w
+        if ratio < l2:
+            new_w = 1.0
+        elif ratio < l1:
+            new_w = max(cur_w, 0.5)
+        elif ratio > h2:
+            new_w = 0.0
+        elif ratio > h1:
+            new_w = min(cur_w, 0.5)
 
         if idx == len(overlap_dates) - 1:
-            prev_holding = prev_state_today
+            prev_w = prev_today
 
-        if new_holding != holding and new_holding is not None:
-            reason = (
-                f"比值跌破 {low_th:.2f}（{ratio:.4f}），全仓切换至 {ASSET_META[low_etf_code]['name']}"
-                if new_holding == low_etf_code
-                else f"比值突破 {high_th:.2f}（{ratio:.4f}），全仓切换至 {ASSET_META[high_etf_code]['name']}"
-            )
-            etf_p = etf_low_map.get(d) if new_holding == low_etf_code else etf_high_map.get(d)
+        if abs(new_w - cur_w) > 1e-6:
+            from_lbl = _s1_weight_label(cur_w)
+            to_lbl = _s1_weight_label(new_w)
+            if new_w == 1.0:
+                reason = f"比值跌破 {l2:.2f}（{ratio:.4f}），由 {from_lbl} 加满至 100% 创业板 ETF"
+                to_code = ETF_CYB_CODE
+                to_name = "100% 创业板 ETF"
+            elif new_w == 0.0:
+                reason = f"比值突破 {h2:.2f}（{ratio:.4f}），由 {from_lbl} 切满至 100% 红利低波 ETF"
+                to_code = ETF_HL_CODE
+                to_name = "100% 红利低波 ETF"
+            elif new_w > cur_w:
+                reason = f"比值跌破 {l1:.2f}（{ratio:.4f}），左侧分批建仓 → 50% 创业板 + 50% 红利"
+                to_code = "MIX_50"
+                to_name = "50% 创业板 + 50% 红利"
+            else:
+                reason = f"比值突破 {h1:.2f}（{ratio:.4f}），右侧分批止盈 → 50% 创业板 + 50% 红利"
+                to_code = "MIX_50"
+                to_name = "50% 创业板 + 50% 红利"
+
+            etf_c = etf_cyb_map.get(d)
+            etf_h = etf_hl_map.get(d)
             switches.append({
                 "date": d,
                 "ratio": round(ratio, 4),
-                "num_price": round(num_p, 2),
-                "den_price": round(den_p, 2),
-                # 兼容已有前端字段
-                "cyb_price": round(num_p, 2),
-                "hl_price": round(den_p, 2),
-                "from_code": holding,
-                "to_code": new_holding,
-                "to_name": ASSET_META[new_holding]["name"],
-                "etf_price": round(float(etf_p), 3) if etf_p is not None else None,
+                "num_price": round(cyb_p, 2),
+                "den_price": round(hl_p, 2),
+                "cyb_price": round(cyb_p, 2),
+                "hl_price": round(hl_p, 2),
+                "from_weight": cur_w,
+                "to_weight": new_w,
+                "from_label": from_lbl,
+                "to_label": to_lbl,
+                "to_code": to_code,
+                "to_name": to_name,
+                "etf_cyb_price": round(float(etf_c), 3) if etf_c is not None else None,
+                "etf_hl_price": round(float(etf_h), 3) if etf_h is not None else None,
+                "etf_price": (
+                    round(float(etf_c), 3) if (to_code == ETF_CYB_CODE and etf_c is not None)
+                    else (round(float(etf_h), 3) if (to_code == ETF_HL_CODE and etf_h is not None) else None)
+                ),
                 "reason": reason,
             })
-            holding = new_holding
+            cur_w = new_w
 
-        history_series.append([d, round(ratio, 4), round(num_p, 2), round(den_p, 2), holding])
+        state_by_date[d] = cur_w
+        history_series.append([d, round(ratio, 4), round(cyb_p, 2), round(hl_p, 2), _s1_holding_tag(cur_w)])
 
     data_date = overlap_dates[-1]
     for i, sw in enumerate(switches):
@@ -752,262 +860,625 @@ def compute_ratio_rotation_core(
         sw["holding_days"] = (d_end_dt - d_start_dt).days
         sw["end_date"] = "至今" if i == len(switches) - 1 else end_d
 
-        # 优先使用 ETF 前复权收益，若上市前时段则回退对应指数波段收益并标注
-        etf_map = etf_low_map if sw["to_code"] == low_etf_code else etf_high_map
-        idx_map = num_map if sw["to_code"] == low_etf_code else den_map
-        p_start = etf_map.get(start_d)
-        p_end = etf_map.get(end_d)
-        if p_start and p_end and p_start > 0:
-            sw["leg_return_pct"] = round((p_end / p_start - 1.0) * 100.0, 2)
+        w_c = sw["to_weight"]
+        w_h = 1.0 - w_c
+        ec0, ec1 = etf_cyb_map.get(start_d), etf_cyb_map.get(end_d)
+        eh0, eh1 = etf_hl_map.get(start_d), etf_hl_map.get(end_d)
+        if w_c == 1.0 and ec0 and ec1:
+            sw["leg_return_pct"] = round((ec1 / ec0 - 1.0) * 100.0, 2)
             sw["leg_return_basis"] = "ETF"
-        elif idx_map.get(start_d) and idx_map.get(end_d):
-            sw["leg_return_pct"] = round((idx_map[end_d] / idx_map[start_d] - 1.0) * 100.0, 2)
-            sw["leg_return_basis"] = "指数"
+        elif w_h == 1.0 and eh0 and eh1:
+            sw["leg_return_pct"] = round((eh1 / eh0 - 1.0) * 100.0, 2)
+            sw["leg_return_basis"] = "ETF"
+        elif ec0 and ec1 and eh0 and eh1:
+            sw["leg_return_pct"] = round((w_c * (ec1 / ec0) + w_h * (eh1 / eh0) - 1.0) * 100.0, 2)
+            sw["leg_return_basis"] = "ETF组合"
         else:
-            sw["leg_return_pct"] = None
-            sw["leg_return_basis"] = None
+            ic0, ic1 = cyb_map.get(start_d), cyb_map.get(end_d)
+            ih0, ih1 = hl_map.get(start_d), hl_map.get(end_d)
+            if ic0 and ic1 and ih0 and ih1:
+                sw["leg_return_pct"] = round((w_c * (ic1 / ic0) + w_h * (ih1 / ih0) - 1.0) * 100.0, 2)
+                sw["leg_return_basis"] = "指数"
+            else:
+                sw["leg_return_pct"] = None
+                sw["leg_return_basis"] = None
 
-    latest_num = float(num_map[data_date])
-    latest_den = float(den_map[data_date])
-    latest_ratio = latest_num / latest_den if latest_den > 0 else 0.0
-    latest_ratio_round = round(latest_ratio, 4)
+    latest_cyb = float(cyb_map[data_date])
+    latest_hl = float(hl_map[data_date])
+    latest_ratio = latest_cyb / latest_hl if latest_hl > 0 else 0.0
+    latest_ratio_r = round(latest_ratio, 4)
 
     all_ratios = [row[1] for row in history_series]
-    min_ratio = min(all_ratios)
-    max_ratio = max(all_ratios)
     pct_rank = round(sum(1 for r in all_ratios if r <= latest_ratio) / len(all_ratios) * 100.0, 1)
 
-    is_switch = (holding != prev_holding) and (holding is not None)
-
-    if latest_ratio < low_th:
-        zone = "BUY_LOW"
-        zone_label = f"低估极值区 (x < {low_th:.2f})"
-    elif latest_ratio > high_th:
-        zone = "BUY_HIGH"
-        zone_label = f"过热极值区 (x > {high_th:.2f})"
-    else:
-        zone = "HOLD_BUFFER"
-        zone_label = f"缓冲持有区 ({low_th:.2f} ≤ x ≤ {high_th:.2f})"
-
-    pct_to_low = round((low_th / latest_ratio - 1.0) * 100.0, 2) if latest_ratio > 0 else 0.0
-    pct_to_high = round((high_th / latest_ratio - 1.0) * 100.0, 2) if latest_ratio > 0 else 0.0
-    num_trigger_low = round(latest_den * low_th, 2)
-    num_trigger_high = round(latest_den * high_th, 2)
-    den_trigger_low = round(latest_num / low_th, 2)
-    den_trigger_high = round(latest_num / high_th, 2)
-
-    near_low = (not (latest_ratio < low_th)) and (latest_ratio <= low_th * (1.0 + near_pct / 100.0))
-    near_high = (not (latest_ratio > high_th)) and (latest_ratio >= high_th * (1.0 - near_pct / 100.0))
-    # 仅当逼近「反向切换阈值」时才计为有效临近预警，避免已持仓一侧反复震荡误报
-    if holding == high_etf_code:
-        near_signal = near_low
-    elif holding == low_etf_code:
-        near_signal = near_high
-    else:
-        near_signal = near_low or near_high
-
+    is_switch = abs(cur_w - prev_w) > 1e-6
+    holding_tag = _s1_holding_tag(cur_w)
+    holding_label = _s1_weight_label(cur_w)
     last_trigger = switches[-1] if switches else None
-    num_name = ASSET_META[num_code]["name"]
-    den_name = ASSET_META[den_code]["name"]
+
+    # 计算当前仓位下的「下一次有效调仓阈值」（向下加仓创业板 / 向上切向红利）
+    if cur_w <= 0.01:
+        next_down_th: Optional[float] = l1
+        next_down_action = f"切入 50% 创业板 + 50% 红利 (x < {l1:.2f})"
+        next_up_th: Optional[float] = None
+        next_up_action = "当前已 100% 满仓红利低波，无需继续上调"
+    elif cur_w >= 0.99:
+        next_down_th = None
+        next_down_action = "当前已 100% 满仓创业板，无需继续加仓"
+        next_up_th = h1
+        next_up_action = f"止盈至 50% 创业板 + 50% 红利 (x > {h1:.2f})"
+    else:
+        next_down_th = l2
+        next_down_action = f"加满至 100% 创业板 ETF (x < {l2:.2f})"
+        next_up_th = h2
+        next_up_action = f"切满至 100% 红利低波 ETF (x > {h2:.2f})"
+
+    near_down = (
+        next_down_th is not None
+        and latest_ratio >= next_down_th
+        and latest_ratio <= next_down_th * (1.0 + near_pct / 100.0)
+    )
+    near_up = (
+        next_up_th is not None
+        and latest_ratio <= next_up_th
+        and latest_ratio >= next_up_th * (1.0 - near_pct / 100.0)
+    )
+    near_signal = near_down or near_up
+
+    if latest_ratio < l2:
+        zone, zone_label = "TIER_CYB_100", f"极度低估区 (x < {l2:.2f})"
+    elif latest_ratio < l1:
+        zone, zone_label = "TIER_CYB_50", f"左侧建仓区 ({l2:.2f} ≤ x < {l1:.2f})"
+    elif latest_ratio > h2:
+        zone, zone_label = "TIER_HL_100", f"极度过热区 (x > {h2:.2f})"
+    elif latest_ratio > h1:
+        zone, zone_label = "TIER_HL_50", f"右侧止盈区 ({h1:.2f} < x ≤ {h2:.2f})"
+    else:
+        zone, zone_label = "HOLD_BUFFER", f"缓冲持有区 ({l1:.2f} ≤ x ≤ {h1:.2f})"
 
     if is_switch:
-        target_name = ASSET_META[holding]["name"]
-        if holding == low_etf_code:
-            action = f"全仓买入 {low_etf_code}"
-            signal_desc = (
-                f"🚨 触发风格切换信号！当前比值 x = {latest_ratio_round:.4f} 已跌破 {low_th:.2f}，"
-                f"{num_name}相对{den_name}进入低估区间，建议全仓买入 {target_name} ({low_etf_code})。"
-            )
-        else:
-            action = f"全仓买入 {high_etf_code}"
-            signal_desc = (
-                f"🚨 触发风格切换信号！当前比值 x = {latest_ratio_round:.4f} 已突破 {high_th:.2f}，"
-                f"{num_name}相对{den_name}进入过热区间，建议全仓买入 {target_name} ({high_etf_code})。"
-            )
-    elif holding is not None:
-        target_name = ASSET_META[holding]["name"]
-        if zone == "BUY_LOW":
-            action = f"全仓持有 {low_etf_code}"
-            signal_desc = (
-                f"🟢 当前比值 x = {latest_ratio_round:.4f} < {low_th:.2f}，仍处于低估区间，"
-                f"继续全仓持有 {target_name} ({low_etf_code})。"
-            )
-        elif zone == "BUY_HIGH":
-            action = f"全仓持有 {high_etf_code}"
-            signal_desc = (
-                f"🛡️ 当前比值 x = {latest_ratio_round:.4f} > {high_th:.2f}，仍处于过热/防守区间，"
-                f"继续全仓持有 {target_name} ({high_etf_code})。"
-            )
-        else:
-            trigger_info = (
-                f"（沿用 {last_trigger['date']} x = {last_trigger['ratio']:.4f} 触发的信号）"
-                if last_trigger else ""
-            )
-            action = f"继续全仓持有 {holding}"
-            signal_desc = (
-                f"★ 当前比值 x = {latest_ratio_round:.4f} 位于 [{low_th:.2f}, {high_th:.2f}] 缓冲持有区{trigger_info}，"
-                f"未触发反向切换，继续全仓持有 {target_name} ({holding})。"
-            )
-    else:
-        action = "观望等待触发"
+        action = f"🚨 调仓至 {holding_label}"
         signal_desc = (
-            f"⚪ 截至 {data_date} 尚未出现跌破 {low_th:.2f} 或突破 {high_th:.2f} 的历史触发信号，"
-            "建议保持观望等待首次极端偏离。"
+            f"🚨 今日触发分档调仓！比值 x = {latest_ratio_r:.4f}，"
+            f"轮动仓位由【{_s1_weight_label(prev_w)}】切换为【{holding_label}】。{last_trigger['reason'] if last_trigger else ''}"
+        )
+    else:
+        trig_txt = (
+            f"（沿用 {last_trigger['date']} x = {last_trigger['ratio']:.4f} 触发的调仓指令）"
+            if last_trigger else ""
+        )
+        action = f"保持 {holding_label}"
+        signal_desc = (
+            f"⚖️ 当前比值 x = {latest_ratio_r:.4f} 处于{zone_label}{trig_txt}，"
+            f"未触及下一档位切换线，轮动仓位维持【{holding_label}】。"
         )
 
-    # ── ETF 实际重叠期无前视偏差回测 ─────────────────────────────────────────
-    etf_overlap = sorted(set(overlap_dates) & set(etf_low_map.keys()) & set(etf_high_map.keys()))
-    backtest: Dict[str, Any] = {}
+    # ── 回测指标：ETF 重叠期（含双边费率） + 全历史指数（2014~至今，含2015股灾回撤） + 原版对照 ──
+    etf_overlap = sorted(set(overlap_dates) & set(etf_cyb_map) & set(etf_hl_map))
+    etf_backtest: Dict[str, Any] = {}
+    classic_etf_bt: Dict[str, Any] = {}
     if len(etf_overlap) >= 2:
         bt_start = etf_overlap[0]
-        bt_end = etf_overlap[-1]
-        bt_state: Optional[str] = None
+        etf_init_w = state_by_date.get(bt_start, init_w)
+        etf_backtest = _simulate_tiered_series(
+            etf_overlap, cyb_map, hl_map, etf_cyb_map, etf_hl_map,
+            l1, l2, h1, h2, etf_init_w, comm=COMMISSION_RATE,
+        )
+        # 计算原版 [0.19, 0.34] 在相同 ETF 重叠期的对照表现
+        c_init = 0.0
         for d in overlap_dates:
             if d > bt_start:
                 break
-            r = num_map[d] / den_map[d]
-            if r < low_th:
-                bt_state = low_etf_code
-            elif r > high_th:
-                bt_state = high_etf_code
-        if bt_state is None:
-            bt_state = low_etf_code if (num_map[bt_start] / den_map[bt_start]) < (low_th + high_th) / 2.0 else high_etf_code
-
-        nav = 1.0
-        peak = 1.0
-        max_dd = 0.0
-        bt_switches = 0
-        for i in range(1, len(etf_overlap)):
-            prev_d, d = etf_overlap[i - 1], etf_overlap[i]
-            daily_ret = (
-                etf_low_map[d] / etf_low_map[prev_d] - 1.0
-                if bt_state == low_etf_code
-                else etf_high_map[d] / etf_high_map[prev_d] - 1.0
-            )
-            nav *= (1.0 + daily_ret)
-            if nav > peak:
-                peak = nav
-            dd = nav / peak - 1.0
-            if dd < max_dd:
-                max_dd = dd
-
-            r = num_map[d] / den_map[d]
-            new_s = low_etf_code if r < low_th else (high_etf_code if r > high_th else bt_state)
-            if new_s != bt_state:
-                bt_switches += 1
-                bt_state = new_s
-
-        years = max(
-            (datetime.datetime.strptime(bt_end, "%Y-%m-%d") - datetime.datetime.strptime(bt_start, "%Y-%m-%d")).days / 365.25,
-            0.1,
+            rr = cyb_map[d] / hl_map[d]
+            if rr < CLASSIC_LOW_THRESHOLD:
+                c_init = 1.0
+            elif rr > CLASSIC_HIGH_THRESHOLD:
+                c_init = 0.0
+        classic_etf_bt = _simulate_tiered_series(
+            etf_overlap, cyb_map, hl_map, etf_cyb_map, etf_hl_map,
+            CLASSIC_LOW_THRESHOLD, CLASSIC_LOW_THRESHOLD,
+            CLASSIC_HIGH_THRESHOLD, CLASSIC_HIGH_THRESHOLD,
+            c_init, comm=COMMISSION_RATE,
         )
-        cagr = (math.pow(nav, 1.0 / years) - 1.0) * 100.0 if nav > 0 else 0.0
-        ret_low = (etf_low_map[bt_end] / etf_low_map[bt_start] - 1.0) * 100.0
-        ret_high = (etf_high_map[bt_end] / etf_high_map[bt_start] - 1.0) * 100.0
 
-        backtest = {
-            "start_date": bt_start,
-            "end_date": bt_end,
-            "strategy_total_return_pct": round((nav - 1.0) * 100.0, 2),
-            "strategy_cagr_pct": round(cagr, 2),
-            "strategy_max_drawdown_pct": round(max_dd * 100.0, 2),
-            "etf_low_return_pct": round(ret_low, 2),
-            "etf_high_return_pct": round(ret_high, 2),
-            "switch_count": bt_switches,
+    index_backtest = _simulate_tiered_series(
+        overlap_dates, cyb_map, hl_map, cyb_map, hl_map,
+        l1, l2, h1, h2, init_w, comm=COMMISSION_RATE,
+    )
+    classic_index_bt = _simulate_tiered_series(
+        overlap_dates, cyb_map, hl_map, cyb_map, hl_map,
+        CLASSIC_LOW_THRESHOLD, CLASSIC_LOW_THRESHOLD,
+        CLASSIC_HIGH_THRESHOLD, CLASSIC_HIGH_THRESHOLD,
+        0.0, comm=COMMISSION_RATE,
+    )
+
+    def _dist_obj(th_val: Optional[float]) -> Dict[str, Any]:
+        if th_val is None or latest_ratio <= 0:
+            return {"threshold": None, "pct": None, "cyb_trigger": None, "hl_trigger": None}
+        return {
+            "threshold": th_val,
+            "pct": round((th_val / latest_ratio - 1.0) * 100.0, 2),
+            "cyb_trigger": round(latest_hl * th_val, 2),
+            "hl_trigger": round(latest_cyb / th_val, 2),
         }
 
     return {
         "data_date": data_date,
-        "holding": holding,
+        "cyb_weight": cur_w,
+        "hl_weight": round(1.0 - cur_w, 2),
+        "prev_cyb_weight": prev_w,
+        "prev_hl_weight": round(1.0 - prev_w, 2),
+        "holding_code": holding_tag,
+        "holding_label": holding_label,
         "zone": zone,
         "zone_label": zone_label,
         "action": action,
         "signal_desc": signal_desc,
         "is_switch": is_switch,
         "near_signal": near_signal,
-        "near_low": near_low,
-        "near_high": near_high,
-        "ratio": latest_ratio_round,
-        "reciprocal_ratio": round(1.0 / latest_ratio, 4) if latest_ratio > 0 else 0.0,
-        "num_price": round(latest_num, 2),
-        "den_price": round(latest_den, 2),
+        "near_down": near_down,
+        "near_up": near_up,
+        "next_down_action": next_down_action,
+        "next_up_action": next_up_action,
+        "ratio": latest_ratio_r,
+        "cyb_price": round(latest_cyb, 2),
+        "hl_price": round(latest_hl, 2),
         "percentile_rank": pct_rank,
-        "history_min_ratio": round(min_ratio, 4),
-        "history_max_ratio": round(max_ratio, 4),
+        "history_min_ratio": round(min(all_ratios), 4),
+        "history_max_ratio": round(max(all_ratios), 4),
         "last_trigger": last_trigger,
         "thresholds": {
-            "low": low_th,
-            "high": high_th,
-            "reciprocal_low": round(1.0 / high_th, 4),
-            "reciprocal_high": round(1.0 / low_th, 4),
-            "diff_to_low": round(latest_ratio - low_th, 4),
-            "pct_to_low": pct_to_low,
-            "num_trigger_low": num_trigger_low,
-            "den_trigger_low": den_trigger_low,
-            # 兼容既有键名
-            "cyb_trigger_low": num_trigger_low,
-            "hl_trigger_low": den_trigger_low,
-            "diff_to_high": round(high_th - latest_ratio, 4),
-            "pct_to_high": pct_to_high,
-            "num_trigger_high": num_trigger_high,
-            "den_trigger_high": den_trigger_high,
-            "cyb_trigger_high": num_trigger_high,
-            "hl_trigger_high": den_trigger_high,
+            "low_1": l1,
+            "low_2": l2,
+            "high_1": h1,
+            "high_2": h2,
+            "low": l2,
+            "high": h2,
+            "next_down": _dist_obj(next_down_th),
+            "next_up": _dist_obj(next_up_th),
+            "cyb_trigger_l1": round(latest_hl * l1, 2),
+            "cyb_trigger_l2": round(latest_hl * l2, 2),
+            "cyb_trigger_h1": round(latest_hl * h1, 2),
+            "cyb_trigger_h2": round(latest_hl * h2, 2),
         },
-        "backtest": backtest,
-        "index_backtest": _evaluate_index_rotation_metrics(
-            overlap_dates, num_map, den_map, low_th, high_th, low_etf_code, high_etf_code
-        ),
+        "backtest": {
+            "start_date": etf_backtest.get("start_date"),
+            "end_date": etf_backtest.get("end_date"),
+            "strategy_total_return_pct": etf_backtest.get("strategy_total_return_pct"),
+            "strategy_cagr_pct": etf_backtest.get("strategy_cagr_pct"),
+            "strategy_max_drawdown_pct": etf_backtest.get("strategy_max_drawdown_pct"),
+            "sharpe_ratio": etf_backtest.get("sharpe_ratio"),
+            "calmar_ratio": etf_backtest.get("calmar_ratio"),
+            "etf_159915_return_pct": etf_backtest.get("etf_low_return_pct"),
+            "etf_512890_return_pct": etf_backtest.get("etf_high_return_pct"),
+            "switch_count": etf_backtest.get("switch_count"),
+            "classic_etf_total_return_pct": classic_etf_bt.get("strategy_total_return_pct"),
+            "classic_etf_cagr_pct": classic_etf_bt.get("strategy_cagr_pct"),
+            "classic_etf_max_drawdown_pct": classic_etf_bt.get("strategy_max_drawdown_pct"),
+            "full_index_start_date": index_backtest.get("start_date"),
+            "full_index_total_return_pct": index_backtest.get("strategy_total_return_pct"),
+            "full_index_cagr_pct": index_backtest.get("strategy_cagr_pct"),
+            "full_index_max_drawdown_pct": index_backtest.get("strategy_max_drawdown_pct"),
+            "full_index_sharpe": index_backtest.get("sharpe_ratio"),
+            "full_index_calmar": index_backtest.get("calmar_ratio"),
+            "full_index_switch_count": index_backtest.get("switch_count"),
+            "classic_index_total_return_pct": classic_index_bt.get("strategy_total_return_pct"),
+            "classic_index_cagr_pct": classic_index_bt.get("strategy_cagr_pct"),
+            "classic_index_max_drawdown_pct": classic_index_bt.get("strategy_max_drawdown_pct"),
+        },
         "switches": list(reversed(switches)),
         "history_series": history_series,
     }
 
 
-def compute_cni_optimization_grid(
+# ════════════════════════════════════════════════════════════════════════════
+# 2️⃣  策略二核心引擎：国证成长100 / 国证价值100（滚动分位数 + 固定对照）
+# ════════════════════════════════════════════════════════════════════════════
+
+def _simulate_binary_index_backtest(
+    dates: List[str],
+    num_map: Dict[str, float],
+    den_map: Dict[str, float],
+    holdings: List[Optional[str]],
+    low_code: str,
+    start_idx: int = 0,
+    comm: float = COMMISSION_RATE,
+) -> Dict[str, Any]:
+    """根据逐日无前视持仓序列计算区间收益/回撤/夏普/Calmar。"""
+    # 找到 start_idx 起首个非空持仓
+    first_i = None
+    for i in range(start_idx, len(dates)):
+        if holdings[i] is not None:
+            first_i = i
+            break
+    if first_i is None or len(dates) - first_i < 2:
+        return {}
+
+    nav = 1.0
+    peak = 1.0
+    max_dd = 0.0
+    switches = 0
+    rets: List[float] = []
+    cur_state = holdings[first_i]
+
+    for i in range(first_i + 1, len(dates)):
+        prev_d, d = dates[i - 1], dates[i]
+        # 使用昨日收盘决定的 cur_state 吃今日收益（严格无前视）
+        ret = (
+            num_map[d] / num_map[prev_d] - 1.0
+            if cur_state == low_code
+            else den_map[d] / den_map[prev_d] - 1.0
+        )
+        rets.append(ret)
+        nav *= (1.0 + ret)
+        if nav > peak:
+            peak = nav
+        dd = nav / peak - 1.0
+        if dd < max_dd:
+            max_dd = dd
+
+        new_state = holdings[i]
+        if new_state is not None and new_state != cur_state:
+            nav *= (1.0 - comm * 2.0)
+            switches += 1
+            cur_state = new_state
+
+    bt_start, bt_end = dates[first_i], dates[-1]
+    stats = _calc_perf_stats(nav, max_dd, rets, bt_start, bt_end)
+    bh_num = (num_map[bt_end] / num_map[bt_start] - 1.0) * 100.0
+    bh_den = (den_map[bt_end] / den_map[bt_start] - 1.0) * 100.0
+    return {
+        "start_date": bt_start,
+        "end_date": bt_end,
+        **stats,
+        "switch_count": switches,
+        "benchmark_num_return_pct": round(bh_num, 2),
+        "benchmark_den_return_pct": round(bh_den, 2),
+    }
+
+
+def compute_cni_preset(
     overlap_dates: List[str],
     gro_map: Dict[str, float],
     val_map: Dict[str, float],
+    etf_g_map: Dict[str, float],
+    etf_v_map: Dict[str, float],
+    cfg: Dict[str, Any],
+) -> Dict[str, Any]:
+    """计算单个国证成价100方案（支持 rolling 滚动分位与 fixed 固定阈值）。"""
+    mode = cfg["mode"]
+    n = len(overlap_dates)
+    ratios = np.array([gro_map[d] / val_map[d] for d in overlap_dates], dtype=float)
+
+    band_lows: List[Optional[float]] = [None] * n
+    band_highs: List[Optional[float]] = [None] * n
+    rolling_pcts: List[Optional[float]] = [None] * n
+    holdings: List[Optional[str]] = [None] * n
+
+    holding: Optional[str] = None
+    prev_holding: Optional[str] = None
+    switches: List[Dict[str, Any]] = []
+
+    if mode == "rolling":
+        win = int(cfg["window"])
+        min_p = int(cfg.get("min_periods", 250))
+        q_low = float(cfg["q_low"])
+        q_high = float(cfg["q_high"])
+
+        for i in range(n):
+            d = overlap_dates[i]
+            s = max(0, i - win + 1)
+            sub = ratios[s : i + 1]
+            if len(sub) < min_p:
+                continue
+
+            cur_r = float(ratios[i])
+            pct_val = float(np.mean(sub <= cur_r) * 100.0)
+            b_low = float(np.quantile(sub, q_low / 100.0))
+            b_high = float(np.quantile(sub, q_high / 100.0))
+
+            rolling_pcts[i] = round(pct_val, 1)
+            band_lows[i] = round(b_low, 4)
+            band_highs[i] = round(b_high, 4)
+
+            if holding is None:
+                # 首次达到滚动窗口最小样本时，按分位中位数初始化方向
+                holding = ETF_CNI_G_CODE if pct_val < 50.0 else ETF_CNI_V_CODE
+                holdings[i] = holding
+                continue
+
+            prev_today = holding
+            if pct_val < q_low:
+                new_h = ETF_CNI_G_CODE
+            elif pct_val > q_high:
+                new_h = ETF_CNI_V_CODE
+            else:
+                new_h = holding
+
+            if i == n - 1:
+                prev_holding = prev_today
+
+            if new_h != holding:
+                reason = (
+                    f"滚动分位跌破 {q_low:.0f}%（{pct_val:.1f}%，比值 {cur_r:.4f} < 动态下轨 {b_low:.4f}），全仓切换至 成长 ETF 易方达"
+                    if new_h == ETF_CNI_G_CODE
+                    else f"滚动分位突破 {q_high:.0f}%（{pct_val:.1f}%，比值 {cur_r:.4f} > 动态上轨 {b_high:.4f}），全仓切换至 价值 ETF 易方达"
+                )
+                etf_p = etf_g_map.get(d) if new_h == ETF_CNI_G_CODE else etf_v_map.get(d)
+                switches.append({
+                    "date": d,
+                    "ratio": round(cur_r, 4),
+                    "rolling_pct": round(pct_val, 1),
+                    "band_low": round(b_low, 4),
+                    "band_high": round(b_high, 4),
+                    "num_price": round(float(gro_map[d]), 2),
+                    "den_price": round(float(val_map[d]), 2),
+                    "from_code": holding,
+                    "to_code": new_h,
+                    "to_name": ASSET_META[new_h]["name"],
+                    "etf_price": round(float(etf_p), 3) if etf_p is not None else None,
+                    "reason": reason,
+                })
+                holding = new_h
+
+            holdings[i] = holding
+    else:
+        low_th = float(cfg["low"])
+        high_th = float(cfg["high"])
+        r0 = float(ratios[0])
+        holding = ETF_CNI_G_CODE if r0 < (low_th + high_th) / 2.0 else ETF_CNI_V_CODE
+        for i in range(n):
+            d = overlap_dates[i]
+            cur_r = float(ratios[i])
+            band_lows[i] = low_th
+            band_highs[i] = high_th
+            prev_today = holding
+            new_h = ETF_CNI_G_CODE if cur_r < low_th else (ETF_CNI_V_CODE if cur_r > high_th else holding)
+            if i == n - 1:
+                prev_holding = prev_today
+            if new_h != holding:
+                reason = (
+                    f"比值跌破固定下限 {low_th:.2f}（{cur_r:.4f}），切换至 成长 ETF 易方达"
+                    if new_h == ETF_CNI_G_CODE
+                    else f"比值突破固定上限 {high_th:.2f}（{cur_r:.4f}），切换至 价值 ETF 易方达"
+                )
+                etf_p = etf_g_map.get(d) if new_h == ETF_CNI_G_CODE else etf_v_map.get(d)
+                switches.append({
+                    "date": d,
+                    "ratio": round(cur_r, 4),
+                    "rolling_pct": None,
+                    "band_low": low_th,
+                    "band_high": high_th,
+                    "num_price": round(float(gro_map[d]), 2),
+                    "den_price": round(float(val_map[d]), 2),
+                    "from_code": holding,
+                    "to_code": new_h,
+                    "to_name": ASSET_META[new_h]["name"],
+                    "etf_price": round(float(etf_p), 3) if etf_p is not None else None,
+                    "reason": reason,
+                })
+                holding = new_h
+            holdings[i] = holding
+
+    data_date = overlap_dates[-1]
+    for i, sw in enumerate(switches):
+        start_d = sw["date"]
+        end_d = switches[i + 1]["date"] if i + 1 < len(switches) else data_date
+        d_s = datetime.datetime.strptime(start_d, "%Y-%m-%d").date()
+        d_e = datetime.datetime.strptime(end_d, "%Y-%m-%d").date()
+        sw["holding_days"] = (d_e - d_s).days
+        sw["end_date"] = "至今" if i == len(switches) - 1 else end_d
+
+        etf_m = etf_g_map if sw["to_code"] == ETF_CNI_G_CODE else etf_v_map
+        idx_m = gro_map if sw["to_code"] == ETF_CNI_G_CODE else val_map
+        if etf_m.get(start_d) and etf_m.get(end_d):
+            sw["leg_return_pct"] = round((etf_m[end_d] / etf_m[start_d] - 1.0) * 100.0, 2)
+            sw["leg_return_basis"] = "ETF"
+        elif idx_m.get(start_d) and idx_m.get(end_d):
+            sw["leg_return_pct"] = round((idx_m[end_d] / idx_m[start_d] - 1.0) * 100.0, 2)
+            sw["leg_return_basis"] = "指数"
+        else:
+            sw["leg_return_pct"] = None
+            sw["leg_return_basis"] = None
+
+    latest_num = float(gro_map[data_date])
+    latest_den = float(val_map[data_date])
+    latest_ratio = latest_num / latest_den if latest_den > 0 else 0.0
+    latest_ratio_r = round(latest_ratio, 4)
+
+    eff_low = float(band_lows[-1]) if band_lows[-1] is not None else float(cfg.get("low", 1.50))
+    eff_high = float(band_highs[-1]) if band_highs[-1] is not None else float(cfg.get("high", 1.85))
+    cur_roll_pct = rolling_pcts[-1]
+    full_pct_rank = round(float(np.mean(ratios <= latest_ratio) * 100.0), 1)
+    is_switch = (holding != prev_holding) and (holding is not None) and (prev_holding is not None)
+
+    if mode == "rolling":
+        q_low = float(cfg["q_low"])
+        q_high = float(cfg["q_high"])
+        in_low = cur_roll_pct is not None and cur_roll_pct < q_low
+        in_high = cur_roll_pct is not None and cur_roll_pct > q_high
+        if in_low:
+            zone, zone_label = "BUY_LOW", f"低估极值区 (滚动分位 < {q_low:.0f}%)"
+        elif in_high:
+            zone, zone_label = "BUY_HIGH", f"过热极值区 (滚动分位 > {q_high:.0f}%)"
+        else:
+            zone, zone_label = "HOLD_BUFFER", f"动态缓冲持有区 ({q_low:.0f}% ≤ 分位 ≤ {q_high:.0f}%)"
+    else:
+        in_low = latest_ratio < eff_low
+        in_high = latest_ratio > eff_high
+        if in_low:
+            zone, zone_label = "BUY_LOW", f"低估极值区 (x₂ < {eff_low:.2f})"
+        elif in_high:
+            zone, zone_label = "BUY_HIGH", f"过热极值区 (x₂ > {eff_high:.2f})"
+        else:
+            zone, zone_label = "HOLD_BUFFER", f"缓冲持有区 ({eff_low:.2f} ≤ x₂ ≤ {eff_high:.2f})"
+
+    near_low = (not in_low) and (latest_ratio <= eff_low * (1.0 + NEAR_PCT / 100.0))
+    near_high = (not in_high) and (latest_ratio >= eff_high * (1.0 - NEAR_PCT / 100.0))
+    if holding == ETF_CNI_V_CODE:
+        near_signal = near_low
+    elif holding == ETF_CNI_G_CODE:
+        near_signal = near_high
+    else:
+        near_signal = near_low or near_high
+
+    last_trigger = switches[-1] if switches else None
+    target_name = ASSET_META[holding]["name"] if holding else "观望"
+
+    if is_switch:
+        action = f"🚨 调仓至 {holding}"
+        signal_desc = (
+            f"🚨 今日触发风格切换！当前比值 x₂ = {latest_ratio_r:.4f}"
+            + (f"（滚动分位 {cur_roll_pct:.1f}%）" if cur_roll_pct is not None else "")
+            + f"，由 {prev_holding} 全仓切换至 {target_name} ({holding})。"
+        )
+    else:
+        trig_txt = (
+            f"（沿用 {last_trigger['date']} x₂ = {last_trigger['ratio']:.4f} 触发的信号）"
+            if last_trigger else ""
+        )
+        pct_txt = f"，近{int(cfg['window']//250)}年滚动分位 {cur_roll_pct:.1f}%" if mode == "rolling" and cur_roll_pct is not None else ""
+        action = f"继续全仓持有 {holding}"
+        signal_desc = (
+            f"★ 当前比值 x₂ = {latest_ratio_r:.4f}{pct_txt}，动态区间 [{eff_low:.2f}, {eff_high:.2f}]{trig_txt}，"
+            f"继续全仓持有 {target_name} ({holding})。"
+        )
+
+    # 全期指数回测 & 2020-2026 近7年样本外回测
+    idx_bt = _simulate_binary_index_backtest(overlap_dates, gro_map, val_map, holdings, ETF_CNI_G_CODE, start_idx=0)
+    idx_2020 = next((i for i, dt in enumerate(overlap_dates) if dt >= "2020-01-01"), 0)
+    recent_bt = _simulate_binary_index_backtest(overlap_dates, gro_map, val_map, holdings, ETF_CNI_G_CODE, start_idx=idx_2020)
+
+    # ETF 实盘上市重叠期回测（含双边费率）
+    etf_overlap = sorted(set(overlap_dates) & set(etf_g_map) & set(etf_v_map))
+    etf_bt: Dict[str, Any] = {}
+    if len(etf_overlap) >= 2:
+        hold_by_date = dict(zip(overlap_dates, holdings))
+        etf_holds = [hold_by_date.get(d) for d in etf_overlap]
+        eb = _simulate_binary_index_backtest(etf_overlap, etf_g_map, etf_v_map, etf_holds, ETF_CNI_G_CODE, start_idx=0)
+        if eb:
+            etf_bt = {
+                "start_date": eb["start_date"],
+                "end_date": eb["end_date"],
+                "strategy_total_return_pct": eb["total_return_pct"],
+                "strategy_cagr_pct": eb["cagr_pct"],
+                "strategy_max_drawdown_pct": eb["max_drawdown_pct"],
+                "etf_low_return_pct": eb["benchmark_num_return_pct"],
+                "etf_high_return_pct": eb["benchmark_den_return_pct"],
+                "switch_count": eb["switch_count"],
+            }
+
+    return {
+        "key": cfg["key"],
+        "mode": mode,
+        "label": cfg["label"],
+        "badge": cfg["badge"],
+        "desc": cfg["desc"],
+        "window": cfg.get("window"),
+        "q_low": cfg.get("q_low"),
+        "q_high": cfg.get("q_high"),
+        "ratio": latest_ratio_r,
+        "reciprocal_ratio": round(1.0 / latest_ratio, 4) if latest_ratio > 0 else 0.0,
+        "num_price": round(latest_num, 2),
+        "den_price": round(latest_den, 2),
+        "rolling_pct": cur_roll_pct,
+        "percentile_rank": cur_roll_pct if cur_roll_pct is not None else full_pct_rank,
+        "full_percentile_rank": full_pct_rank,
+        "history_min_ratio": round(float(ratios.min()), 4),
+        "history_max_ratio": round(float(ratios.max()), 4),
+        "zone": zone,
+        "zone_label": zone_label,
+        "action": action,
+        "signal_desc": signal_desc,
+        "is_switch": is_switch,
+        "near_signal": near_signal,
+        "holding_code": holding,
+        "holding_name": target_name,
+        "prev_holding_code": prev_holding,
+        "last_trigger": last_trigger,
+        "thresholds": {
+            "low": round(eff_low, 4),
+            "high": round(eff_high, 4),
+            "reciprocal_low": round(1.0 / eff_high, 4) if eff_high > 0 else 0.0,
+            "reciprocal_high": round(1.0 / eff_low, 4) if eff_low > 0 else 0.0,
+            "diff_to_low": round(latest_ratio - eff_low, 4),
+            "pct_to_low": round((eff_low / latest_ratio - 1.0) * 100.0, 2) if latest_ratio > 0 else 0.0,
+            "num_trigger_low": round(latest_den * eff_low, 2),
+            "den_trigger_low": round(latest_num / eff_low, 2) if eff_low > 0 else 0.0,
+            "diff_to_high": round(eff_high - latest_ratio, 4),
+            "pct_to_high": round((eff_high / latest_ratio - 1.0) * 100.0, 2) if latest_ratio > 0 else 0.0,
+            "num_trigger_high": round(latest_den * eff_high, 2),
+            "den_trigger_high": round(latest_num / eff_high, 2) if eff_high > 0 else 0.0,
+        },
+        "index_backtest": idx_bt,
+        "recent_backtest": recent_bt,
+        "etf_backtest": etf_bt,
+        "switches": list(reversed(switches)),
+        "holding_series": holdings,
+        "band_low_series": band_lows,
+        "band_high_series": band_highs,
+        "rolling_pct_series": rolling_pcts,
+    }
+
+
+def compute_cni_comparison_table(
+    overlap_dates: List[str],
+    gro_map: Dict[str, float],
+    val_map: Dict[str, float],
+    presets_map: Dict[str, Any],
 ) -> List[Dict[str, Any]]:
-    """对国证成长100 / 国证价值100进行全历史参数对比，生成寻优榜单。"""
-    candidates = [
-        ("均衡风控最优 (Calmar #1)", 1.50, 1.85, "balanced"),
-        ("次优低回撤控仓", 1.50, 1.80, None),
-        ("邻域稳健区间", 1.45, 1.85, None),
-        ("低换手高夏普 (5次调仓)", 1.35, 1.90, "conservative"),
-        ("极低频高收益 (3次调仓)", 1.35, 2.60, "low_freq"),
-        ("极端波段顶部 (峰值弹性)", 1.35, 3.15, None),
-        ("价值/成长整数档 [0.54, 0.65]", round(1.0 / 0.65, 2), round(1.0 / 0.54, 2), None),
-        ("宽松均值中枢 [1.40, 2.00]", 1.40, 2.00, None),
+    """生成滚动分位 vs 原版固定阈值的横向对比榜（含 2020-2026 样本外检验）。"""
+    extra_cfgs = [
+        {"key": None, "mode": "rolling", "label": "5年滚动宽带 [20%, 80%]", "badge": "", "desc": "", "window": 1250, "min_periods": 250, "q_low": 20.0, "q_high": 80.0},
+        {"key": None, "mode": "rolling", "label": "3年滚动分位 [15%, 85%]", "badge": "", "desc": "", "window": 750, "min_periods": 250, "q_low": 15.0, "q_high": 85.0},
+        {"key": None, "mode": "fixed", "label": "固定阈值对照 [1.35, 1.90]", "badge": "", "desc": "", "low": 1.35, "high": 1.90},
     ]
 
+    ordered_items: List[Tuple[Optional[str], Dict[str, Any]]] = [
+        ("rolling_5y_15", presets_map["rolling_5y_15"]),
+        ("rolling_5y_10", presets_map["rolling_5y_10"]),
+        ("rolling_4y_15", presets_map["rolling_4y_15"]),
+    ]
+    for ecfg in extra_cfgs[:2]:
+        ordered_items.append((None, compute_cni_preset(overlap_dates, gro_map, val_map, {}, {}, ecfg)))
+    ordered_items.append(("fixed_legacy", presets_map["fixed_legacy"]))
+    ordered_items.append((None, compute_cni_preset(overlap_dates, gro_map, val_map, {}, {}, extra_cfgs[2])))
+
     rows: List[Dict[str, Any]] = []
-    for label, low_th, high_th, preset_key in candidates:
-        m = compute_ratio_rotation_core(
-            overlap_dates, gro_map, val_map, {}, {},
-            INDEX_CNI_G_CODE, INDEX_CNI_V_CODE, ETF_CNI_G_CODE, ETF_CNI_V_CODE,
-            low_th, high_th, allow_untriggered_start=False,
-        )
-        ib = m["index_backtest"]
+    for pkey, p in ordered_items:
+        ib = p.get("index_backtest") or {}
+        rb = p.get("recent_backtest") or {}
         if not ib:
             continue
+        th = p["thresholds"]
+        rule_str = (
+            f"近{int(p['window']//250)}年 [{int(p['q_low'])}%, {int(p['q_high'])}%]"
+            if p["mode"] == "rolling"
+            else f"写死 [{th['low']:.2f}, {th['high']:.2f}]"
+        )
         rows.append({
-            "label": label,
-            "preset_key": preset_key,
-            "low": low_th,
-            "high": high_th,
-            "vg_low": round(1.0 / high_th, 4),
-            "vg_high": round(1.0 / low_th, 4),
+            "label": p["label"],
+            "preset_key": pkey,
+            "mode": p["mode"],
+            "rule_str": rule_str,
+            "cur_band_str": f"[{th['low']:.2f}, {th['high']:.2f}]",
             "total_return_pct": ib["total_return_pct"],
             "cagr_pct": ib["cagr_pct"],
             "max_drawdown_pct": ib["max_drawdown_pct"],
             "sharpe_ratio": ib["sharpe_ratio"],
             "calmar_ratio": ib["calmar_ratio"],
             "switch_count": ib["switch_count"],
-            "current_holding": m["holding"],
-            "current_holding_name": ASSET_META[m["holding"]]["name"] if m["holding"] else None,
+            "recent_cagr_pct": rb.get("cagr_pct"),
+            "recent_mdd_pct": rb.get("max_drawdown_pct"),
+            "current_holding": p["holding_code"],
+            "current_holding_name": p["holding_name"],
         })
     return rows
 
+
+# ════════════════════════════════════════════════════════════════════════════
+# 🧩  主数据组装函数
+# ════════════════════════════════════════════════════════════════════════════
 
 def compute_strategy_payload(
     klines: Dict[str, pd.DataFrame],
@@ -1015,7 +1486,7 @@ def compute_strategy_payload(
     quote_date: Optional[str],
     target_date: str,
 ) -> Dict[str, Any]:
-    """计算全量双策略数据载荷（兼容创红轮动旧字段 + 新增 cni_strategy）。"""
+    """计算双策略全量数据载荷。"""
     today_str = today_cn_str()
     is_today = (target_date == today_str)
 
@@ -1024,7 +1495,7 @@ def compute_strategy_payload(
         for code, df in klines.items()
     }
 
-    # ── 1. 策略一：创业板指 (399006) / 红利低波 (H30269) ────────────────────
+    # ── 1. 策略一：创业板指 (399006) / 红利低波 (H30269) 分档轮动 ────────────
     df_cyb, df_hl = merged[INDEX_CYB_CODE], merged[INDEX_HL_CODE]
     df_etf_cyb, df_etf_hl = merged[ETF_CYB_CODE], merged[ETF_HL_CODE]
     if df_cyb.empty or df_hl.empty:
@@ -1038,48 +1509,42 @@ def compute_strategy_payload(
     if not overlap_1:
         raise RuntimeError("创业板指与红利低波指数无重叠交易日数据。")
 
-    core_1 = compute_ratio_rotation_core(
+    core_1 = compute_s1_tiered_rotation(
         overlap_1, cyb_map, hl_map, etf_cyb_map, etf_hl_map,
-        INDEX_CYB_CODE, INDEX_HL_CODE, ETF_CYB_CODE, ETF_HL_CODE,
-        LOW_THRESHOLD, HIGH_THRESHOLD, NEAR_PCT, allow_untriggered_start=True,
+        TIER_LOW_1, TIER_LOW_2, TIER_HIGH_1, TIER_HIGH_2, NEAR_PCT,
     )
     th1 = core_1["thresholds"]
-    assets_1 = [
-        _build_asset_row(
-            INDEX_CYB_CODE, df_cyb, quotes.get(INDEX_CYB_CODE), is_today, core_1["holding"],
-            ASSET_META[INDEX_CYB_CODE]["role"],
-            f"跌破 {th1['num_trigger_low']:.2f} 买159915 / 涨破 {th1['num_trigger_high']:.2f} 买512890",
-        ),
-        _build_asset_row(
-            INDEX_HL_CODE, df_hl, quotes.get(INDEX_HL_CODE), is_today, core_1["holding"],
-            ASSET_META[INDEX_HL_CODE]["role"],
-            f"涨破 {th1['den_trigger_low']:.2f} 买159915 / 跌破 {th1['den_trigger_high']:.2f} 买512890",
-        ),
-        _build_asset_row(
-            ETF_CYB_CODE, df_etf_cyb, quotes.get(ETF_CYB_CODE), is_today, core_1["holding"],
-            ASSET_META[ETF_CYB_CODE]["role"], f"x < {LOW_THRESHOLD:.2f} 全仓买入",
-        ),
-        _build_asset_row(
-            ETF_HL_CODE, df_etf_hl, quotes.get(ETF_HL_CODE), is_today, core_1["holding"],
-            ASSET_META[ETF_HL_CODE]["role"], f"x > {HIGH_THRESHOLD:.2f} 全仓买入",
-        ),
-    ]
-    holding_1 = core_1["holding"]
-    target_1 = next((a for a in assets_1 if a["code"] == holding_1), None) if holding_1 else None
-
-    bt1 = core_1["backtest"]
-    backtest_1 = {
-        "start_date": bt1.get("start_date"),
-        "end_date": bt1.get("end_date"),
-        "strategy_total_return_pct": bt1.get("strategy_total_return_pct"),
-        "strategy_cagr_pct": bt1.get("strategy_cagr_pct"),
-        "strategy_max_drawdown_pct": bt1.get("strategy_max_drawdown_pct"),
-        "etf_159915_return_pct": bt1.get("etf_low_return_pct"),
-        "etf_512890_return_pct": bt1.get("etf_high_return_pct"),
-        "switch_count": bt1.get("switch_count"),
+    s1_weights = {
+        ETF_CYB_CODE: core_1["cyb_weight"],
+        ETF_HL_CODE: core_1["hl_weight"],
     }
 
-    # ── 2. 策略二：国证成长100 (980080) / 国证价值100 (980081) ───────────────
+    assets_1 = [
+        _build_asset_row(
+            INDEX_CYB_CODE, df_cyb, quotes.get(INDEX_CYB_CODE), is_today, s1_weights,
+            ASSET_META[INDEX_CYB_CODE]["role"],
+            f"分档点位: <{th1['cyb_trigger_l1']:.0f}建50% / <{th1['cyb_trigger_l2']:.0f}满仓 / >{th1['cyb_trigger_h1']:.0f}止盈",
+        ),
+        _build_asset_row(
+            INDEX_HL_CODE, df_hl, quotes.get(INDEX_HL_CODE), is_today, s1_weights,
+            ASSET_META[INDEX_HL_CODE]["role"],
+            "价格指数（不含分红，保比值长期平稳）",
+        ),
+        _build_asset_row(
+            ETF_CYB_CODE, df_etf_cyb, quotes.get(ETF_CYB_CODE), is_today, s1_weights,
+            ASSET_META[ETF_CYB_CODE]["role"],
+            f"x < {TIER_LOW_1:.2f} 切50% · x < {TIER_LOW_2:.2f} 满100%",
+        ),
+        _build_asset_row(
+            ETF_HL_CODE, df_etf_hl, quotes.get(ETF_HL_CODE), is_today, s1_weights,
+            ASSET_META[ETF_HL_CODE]["role"],
+            f"x > {TIER_HIGH_1:.2f} 切50% · x > {TIER_HIGH_2:.2f} 满100%",
+        ),
+    ]
+    etf_cyb_row = next(a for a in assets_1 if a["code"] == ETF_CYB_CODE)
+    etf_hl_row = next(a for a in assets_1 if a["code"] == ETF_HL_CODE)
+
+    # ── 2. 策略二：国证成长100 (980080) / 国证价值100 (980081) 滚动分位 ──────
     df_cni_g, df_cni_v = merged[INDEX_CNI_G_CODE], merged[INDEX_CNI_V_CODE]
     df_etf_g, df_etf_v = merged[ETF_CNI_G_CODE], merged[ETF_CNI_V_CODE]
 
@@ -1093,74 +1558,48 @@ def compute_strategy_payload(
 
         if overlap_2:
             presets_map: Dict[str, Any] = {}
-            default_preset_key = "balanced"
-            shared_history: Optional[List[List[Any]]] = None
+            default_preset_key = "rolling_5y_15"
+            shared_history = [
+                [d, round(cni_g_map[d] / cni_v_map[d], 4), round(float(cni_g_map[d]), 2), round(float(cni_v_map[d]), 2)]
+                for d in overlap_2
+            ]
 
             for p_cfg in CNI_PRESETS:
-                p_res = compute_ratio_rotation_core(
-                    overlap_2, cni_g_map, cni_v_map, etf_g_map, etf_v_map,
-                    INDEX_CNI_G_CODE, INDEX_CNI_V_CODE, ETF_CNI_G_CODE, ETF_CNI_V_CODE,
-                    p_cfg["low"], p_cfg["high"], NEAR_PCT, allow_untriggered_start=False,
+                presets_map[p_cfg["key"]] = compute_cni_preset(
+                    overlap_2, cni_g_map, cni_v_map, etf_g_map, etf_v_map, p_cfg
                 )
-                if shared_history is None:
-                    shared_history = [row[:4] for row in p_res["history_series"]]
-
-                holding_p = p_res["holding"]
-                presets_map[p_cfg["key"]] = {
-                    "key": p_cfg["key"],
-                    "label": p_cfg["label"],
-                    "badge": p_cfg["badge"],
-                    "desc": p_cfg["desc"],
-                    "ratio": p_res["ratio"],
-                    "reciprocal_ratio": p_res["reciprocal_ratio"],
-                    "num_price": p_res["num_price"],
-                    "den_price": p_res["den_price"],
-                    "zone": p_res["zone"],
-                    "zone_label": p_res["zone_label"],
-                    "action": p_res["action"],
-                    "signal_desc": p_res["signal_desc"],
-                    "is_switch": p_res["is_switch"],
-                    "near_signal": p_res["near_signal"],
-                    "holding_code": holding_p,
-                    "holding_name": ASSET_META[holding_p]["name"] if holding_p else None,
-                    "percentile_rank": p_res["percentile_rank"],
-                    "history_min_ratio": p_res["history_min_ratio"],
-                    "history_max_ratio": p_res["history_max_ratio"],
-                    "last_trigger": p_res["last_trigger"],
-                    "thresholds": p_res["thresholds"],
-                    "index_backtest": p_res["index_backtest"],
-                    "etf_backtest": p_res["backtest"],
-                    "switches": p_res["switches"],
-                    "holding_series": [row[4] for row in p_res["history_series"]],
-                }
 
             default_core = presets_map[default_preset_key]
             th2 = default_core["thresholds"]
             holding_2 = default_core["holding_code"]
+            s2_weights = {
+                ETF_CNI_G_CODE: 1.0 if holding_2 == ETF_CNI_G_CODE else 0.0,
+                ETF_CNI_V_CODE: 1.0 if holding_2 == ETF_CNI_V_CODE else 0.0,
+            }
 
             assets_2 = [
                 _build_asset_row(
-                    INDEX_CNI_G_CODE, df_cni_g, quotes.get(INDEX_CNI_G_CODE), is_today, holding_2,
+                    INDEX_CNI_G_CODE, df_cni_g, quotes.get(INDEX_CNI_G_CODE), is_today, s2_weights,
                     ASSET_META[INDEX_CNI_G_CODE]["role"],
-                    f"跌破 {th2['num_trigger_low']:.2f} 买159259 / 涨破 {th2['num_trigger_high']:.2f} 买159263",
+                    f"动态买成长 < {th2['num_trigger_low']:.0f} / 买价值 > {th2['num_trigger_high']:.0f}",
                 ),
                 _build_asset_row(
-                    INDEX_CNI_V_CODE, df_cni_v, quotes.get(INDEX_CNI_V_CODE), is_today, holding_2,
+                    INDEX_CNI_V_CODE, df_cni_v, quotes.get(INDEX_CNI_V_CODE), is_today, s2_weights,
                     ASSET_META[INDEX_CNI_V_CODE]["role"],
-                    f"涨破 {th2['den_trigger_low']:.2f} 买159259 / 跌破 {th2['den_trigger_high']:.2f} 买159263",
+                    "价格指数（不含高股息，动态分位自动校准漂移）",
                 ),
             ]
             if not df_etf_g.empty:
                 assets_2.append(_build_asset_row(
-                    ETF_CNI_G_CODE, df_etf_g, quotes.get(ETF_CNI_G_CODE), is_today, holding_2,
-                    f"x₂ < {th2['low']:.2f} (价值/成长 > {th2['reciprocal_high']:.2f}) 全仓推荐",
-                    f"x₂ < {th2['low']:.2f} 全仓买入",
+                    ETF_CNI_G_CODE, df_etf_g, quotes.get(ETF_CNI_G_CODE), is_today, s2_weights,
+                    "5年滚动分位 < 15% 全仓推荐",
+                    f"今日动态下轨 x₂ < {th2['low']:.2f}",
                 ))
             if not df_etf_v.empty:
                 assets_2.append(_build_asset_row(
-                    ETF_CNI_V_CODE, df_etf_v, quotes.get(ETF_CNI_V_CODE), is_today, holding_2,
-                    f"x₂ > {th2['high']:.2f} (价值/成长 < {th2['reciprocal_low']:.2f}) 全仓推荐",
-                    f"x₂ > {th2['high']:.2f} 全仓买入",
+                    ETF_CNI_V_CODE, df_etf_v, quotes.get(ETF_CNI_V_CODE), is_today, s2_weights,
+                    "5年滚动分位 > 85% 全仓推荐",
+                    f"今日动态上轨 x₂ > {th2['high']:.2f}",
                 ))
 
             cni_strategy = {
@@ -1177,10 +1616,10 @@ def compute_strategy_payload(
                     "high_etf_name": ASSET_META[ETF_CNI_V_CODE]["name"],
                 },
                 "assets": assets_2,
-                "optimization_grid": compute_cni_optimization_grid(overlap_2, cni_g_map, cni_v_map),
+                "optimization_grid": compute_cni_comparison_table(overlap_2, cni_g_map, cni_v_map, presets_map),
                 "presets": presets_map,
                 "history_series_format": ["date", "ratio", "num", "den"],
-                "history_series": shared_history or [],
+                "history_series": shared_history,
             }
 
     update_time_str = (
@@ -1194,33 +1633,47 @@ def compute_strategy_payload(
         "target_date": target_date,
         "data_date": core_1["data_date"],
         "strategy_rules": {
+            "mode": "tiered",
             "numerator_code": INDEX_CYB_CODE,
             "numerator_name": ASSET_META[INDEX_CYB_CODE]["name"],
             "denominator_code": INDEX_HL_CODE,
             "denominator_name": ASSET_META[INDEX_HL_CODE]["name"],
-            "low_threshold": LOW_THRESHOLD,
-            "high_threshold": HIGH_THRESHOLD,
+            "tier_low_1": TIER_LOW_1,
+            "tier_low_2": TIER_LOW_2,
+            "tier_high_1": TIER_HIGH_1,
+            "tier_high_2": TIER_HIGH_2,
+            "low_threshold": TIER_LOW_2,
+            "high_threshold": TIER_HIGH_2,
             "low_etf_code": ETF_CYB_CODE,
             "low_etf_name": ASSET_META[ETF_CYB_CODE]["name"],
             "high_etf_code": ETF_HL_CODE,
             "high_etf_name": ASSET_META[ETF_HL_CODE]["name"],
+            "recommended_sleeve_pct": [30, 50],
         },
         "current": {
             "ratio": core_1["ratio"],
-            "cyb_price": core_1["num_price"],
-            "hl_price": core_1["den_price"],
-            "zone": core_1["zone"] if core_1["zone"] == "HOLD_BUFFER" else ("BUY_159915" if core_1["zone"] == "BUY_LOW" else "BUY_512890"),
+            "cyb_price": core_1["cyb_price"],
+            "hl_price": core_1["hl_price"],
+            "cyb_weight": core_1["cyb_weight"],
+            "hl_weight": core_1["hl_weight"],
+            "prev_cyb_weight": core_1["prev_cyb_weight"],
+            "prev_hl_weight": core_1["prev_hl_weight"],
+            "holding_code": core_1["holding_code"],
+            "holding_name": core_1["holding_label"],
+            "cyb_etf_price": etf_cyb_row["price"],
+            "cyb_etf_chg": etf_cyb_row["pct_1"],
+            "hl_etf_price": etf_hl_row["price"],
+            "hl_etf_chg": etf_hl_row["pct_1"],
+            "zone": core_1["zone"],
             "zone_label": core_1["zone_label"],
             "action": core_1["action"],
             "signal_desc": core_1["signal_desc"],
             "is_switch": core_1["is_switch"],
             "near_signal": core_1["near_signal"],
-            "near_low": core_1["near_low"],
-            "near_high": core_1["near_high"],
-            "holding_code": holding_1,
-            "holding_name": ASSET_META[holding_1]["name"] if holding_1 else None,
-            "holding_price": target_1["price"] if target_1 else None,
-            "holding_change_pct": target_1["pct_1"] if target_1 else None,
+            "near_down": core_1["near_down"],
+            "near_up": core_1["near_up"],
+            "next_down_action": core_1["next_down_action"],
+            "next_up_action": core_1["next_up_action"],
             "percentile_rank": core_1["percentile_rank"],
             "history_min_ratio": core_1["history_min_ratio"],
             "history_max_ratio": core_1["history_max_ratio"],
@@ -1228,7 +1681,7 @@ def compute_strategy_payload(
         },
         "thresholds": th1,
         "assets": assets_1,
-        "backtest": backtest_1,
+        "backtest": core_1["backtest"],
         "switches": core_1["switches"],
         "history_series_format": ["date", "ratio", "cyb", "hl", "holding"],
         "history_series": core_1["history_series"],
@@ -1237,7 +1690,7 @@ def compute_strategy_payload(
 
 
 # ════════════════════════════════════════════════════════════════════════════
-# 📢  钉钉推送模块
+# 📢  钉钉推送模块（每次调仓必发 + 临近下档位预警 + 周五汇总）
 # ════════════════════════════════════════════════════════════════════════════
 
 def send_dingtalk(token_or_url: str, title: str, content: str) -> bool:
@@ -1268,46 +1721,62 @@ def build_dingtalk_message(payload: Dict[str, Any]) -> Optional[Tuple[str, str]]
     is_friday = datetime.datetime.strptime(data_date, "%Y-%m-%d").weekday() == 4
 
     cni = payload.get("cni_strategy") or {}
-    cni_def = (cni.get("presets") or {}).get(cni.get("default_preset", "balanced"))
+    cni_def = (cni.get("presets") or {}).get(cni.get("default_preset", "rolling_5y_15"))
 
-    any_switch = curr["is_switch"] or bool(cni_def and cni_def.get("is_switch"))
-    any_near = curr["near_signal"] or bool(cni_def and cni_def.get("near_signal"))
+    s1_switch = bool(curr.get("is_switch"))
+    s2_switch = bool(cni_def and cni_def.get("is_switch"))
+    any_switch = s1_switch or s2_switch
+    any_near = bool(curr.get("near_signal")) or bool(cni_def and cni_def.get("near_signal"))
+
     if not (any_switch or any_near or is_friday):
         return None
 
     if any_switch:
-        title = f"Testing {data_date} 🚨 风格比值轮动触发全仓切换！"
+        title = f"Testing {data_date} 🚨 风格轮动触发调仓提醒！"
     elif any_near:
-        title = f"Testing {data_date} ⚠️ 风格比值轮动临近切换阈值"
+        title = f"Testing {data_date} ⚠️ 风格轮动临近调仓阈值"
     else:
         title = f"Testing {data_date} 📊 双风格比值轮动周度汇总"
 
-    target_1 = (
-        f"**{curr['holding_name']} ({curr['holding_code']})** @ `{curr['holding_price']}`"
-        if curr["holding_code"] else "观望"
-    )
+    s1_prev_lbl = _s1_weight_label(curr.get("prev_cyb_weight", curr["cyb_weight"]))
+    s1_cur_lbl = curr["holding_name"]
+    nd = th.get("next_down") or {}
+    nu = th.get("next_up") or {}
+
     lines = [
         f"## ⚖️ {title}",
-        f"> ⏳ 基准日期：`{data_date}`",
+        f"> ⏳ 基准日期：`{data_date}` | 定位：股票权益仓位风格配置器（建议占总资产 30%~50%）",
         "",
-        "### 1️⃣ 创业板(399006) ÷ 红利低波(H30269)",
-        f"- **当前比值 x**：`{curr['ratio']:.4f}`（`{curr['cyb_price']:.2f} ÷ {curr['hl_price']:.2f}`）",
-        f"- **当前区间**：{curr['zone_label']} | **推荐持仓**：{target_1}",
-        f"- **距 {th['low']:.2f} (买159915)**：创业板需跌破 `{th['cyb_trigger_low']:.2f}`（`{th['pct_to_low']:+.2f}%`）",
-        f"- **距 {th['high']:.2f} (买512890)**：创业板需涨破 `{th['cyb_trigger_high']:.2f}`（`{th['pct_to_high']:+.2f}%`）",
+        "### 1️⃣ 创红分档轮动（399006 ÷ H30269）",
+        f"- **当前比值 x**：`{curr['ratio']:.4f}`（`{curr['cyb_price']:.2f} ÷ {curr['hl_price']:.2f}`，历史 `{curr['percentile_rank']}%` 分位）",
+        f"- **当前轮动仓位**：**{s1_cur_lbl}**"
+        + (f"（🚨 今日由 `{s1_prev_lbl}` 触发调仓！）" if s1_switch else ""),
+        f"- **实时净值**：`159915` `{curr['cyb_etf_price']}` 元 / `512890` `{curr['hl_etf_price']}` 元",
     ]
+    if nd.get("threshold") is not None:
+        lines.append(
+            f"- **向下加仓线**：`{curr['next_down_action']}` → 创业板需跌破 `{nd['cyb_trigger']:.2f}`（`{nd['pct']:+.2f}%`）"
+        )
+    if nu.get("threshold") is not None:
+        lines.append(
+            f"- **向上止盈线**：`{curr['next_up_action']}` → 创业板需涨破 `{nu['cyb_trigger']:.2f}`（`{nu['pct']:+.2f}%`）"
+        )
+
     if cni_def:
         th2 = cni_def["thresholds"]
+        rp = cni_def.get("rolling_pct")
+        rp_txt = f"，5年滚动分位 `{rp:.1f}%`" if rp is not None else ""
         lines.extend([
             "",
-            "### 2️⃣ 国证成长100(980080) ÷ 国证价值100(980081)",
-            f"- **当前比值 x₂**：`{cni_def['ratio']:.4f}`（倒数价值/成长 `{cni_def['reciprocal_ratio']:.4f}`）",
-            f"- **当前区间**：{cni_def['zone_label']} | **推荐持仓**：**{cni_def['holding_name']} ({cni_def['holding_code']})**",
-            f"- **距 {th2['low']:.2f} (买159259)**：成长100需跌破 `{th2['num_trigger_low']:.2f}`（`{th2['pct_to_low']:+.2f}%`）",
-            f"- **距 {th2['high']:.2f} (买159263)**：成长100需涨破 `{th2['num_trigger_high']:.2f}`（`{th2['pct_to_high']:+.2f}%`）",
+            "### 2️⃣ 国证成价100滚动分位（980080 ÷ 980081）",
+            f"- **当前比值 x₂**：`{cni_def['ratio']:.4f}`{rp_txt}",
+            f"- **推荐持仓**：**{cni_def['holding_name']} ({cni_def['holding_code']})**"
+            + (f"（🚨 今日由 `{cni_def.get('prev_holding_code')}` 触发调仓！）" if s2_switch else ""),
+            f"- **今日动态下轨 (< {th2['low']:.2f} 买159259)**：成长100需跌破 `{th2['num_trigger_low']:.2f}`（`{th2['pct_to_low']:+.2f}%`）",
+            f"- **今日动态上轨 (> {th2['high']:.2f} 买159263)**：成长100需涨破 `{th2['num_trigger_high']:.2f}`（`{th2['pct_to_high']:+.2f}%`）",
         ])
 
-    lines.extend(["", "---", "*本通知由 Quantum 风格比值轮动策略自动生成*"])
+    lines.extend(["", "---", "*本通知由 Quantum 风格比值轮动策略自动生成 · 调仓必达*"])
     return title, "\n".join(lines) + "\n"
 
 
@@ -1337,7 +1806,9 @@ def _trim_history_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
         presets_copy = {}
         for k, v in (cni.get("presets") or {}).items():
             pv = dict(v)
-            pv["holding_series"] = (v.get("holding_series") or [])[-120:]
+            for seq_key in ("holding_series", "band_low_series", "band_high_series", "rolling_pct_series"):
+                if isinstance(v.get(seq_key), list):
+                    pv[seq_key] = v[seq_key][-120:]
             presets_copy[k] = pv
         cni_copy["presets"] = presets_copy
         hp["cni_strategy"] = cni_copy
@@ -1413,23 +1884,23 @@ def run_style_rotation(
         if msg:
             send_dingtalk(dingtalk_token, msg[0], msg[1])
         else:
-            logging.info("今日处于缓冲区间且未临近切换阈值（非周五），跳过钉钉推送。")
+            logging.info("今日未触发调仓且未临近下一档位阈值（非周五），跳过钉钉推送。")
     else:
         logging.info("跳过钉钉推送 (is_today=%s, no_notify=%s)", is_today, no_notify)
 
     curr = payload["current"]
     cni = payload.get("cni_strategy") or {}
-    cni_def = (cni.get("presets") or {}).get(cni.get("default_preset", "balanced"), {})
+    cni_def = (cni.get("presets") or {}).get(cni.get("default_preset", "rolling_5y_15"), {})
     logging.info(
-        "策略一(创红): x=%.4f | %s | 推荐=%s | 策略二(国证成价): x2=%.4f | %s | 推荐=%s",
-        curr["ratio"], curr["zone_label"], curr["holding_code"],
-        cni_def.get("ratio", 0.0), cni_def.get("zone_label", "--"), cni_def.get("holding_code", "--"),
+        "策略一(创红分档): x=%.4f | %s | 仓位=%s | 策略二(国证滚动): x2=%.4f (分位=%s%%) | 推荐=%s",
+        curr["ratio"], curr["zone_label"], curr["holding_name"],
+        cni_def.get("ratio", 0.0), cni_def.get("rolling_pct", "--"), cni_def.get("holding_code", "--"),
     )
     return payload
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="风格比值轮动量化策略（创红 + 国证成价100）")
+    parser = argparse.ArgumentParser(description="风格比值轮动量化策略（创红分档 + 国证成价100滚动分位）")
     parser.add_argument("--once", action="store_true", default=True, help="单次执行并生成数据")
     parser.add_argument("--date", type=str, default="", help="指定查询日期 YYYY-MM-DD（默认今天）")
     parser.add_argument("--webhook", type=str, default=DEFAULT_DINGTALK_TOKEN, help="钉钉 Webhook Token 或 URL")
