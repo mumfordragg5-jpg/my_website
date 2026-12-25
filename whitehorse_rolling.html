@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>白马滚动分位 | 科技马前卒</title>
+  <meta name="description" content="38 只白马股结构宽池 · MA120 近 625 日滚动 P05/P03/P95 自适应分位 + MA5 企稳确认 + 单档 8% 低频纪律轮动监控。">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔄</text></svg>">
+  <style>
+    .etf-container { max-width: var(--max-width); margin: 0 auto; padding: 40px 24px 80px; }
+    .etf-hero { text-align: center; margin-bottom: 32px; }
+    .etf-hero-title { font-size: 2.4rem; font-weight: 900; letter-spacing: -0.02em; margin-bottom: 12px; background: linear-gradient(135deg, var(--accent), #3b82f6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .etf-hero-subtitle { font-size: 1.02rem; color: var(--text-secondary); max-width: 720px; margin: 0 auto 14px; line-height: 1.65; }
+    .version-switch { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 6px; }
+    .switch-pill { font-size: 0.82rem; font-weight: 600; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-secondary); text-decoration: none; background: var(--bg-card); transition: all var(--transition); }
+    .switch-pill:hover { border-color: var(--accent); color: var(--accent); }
+    .switch-pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+    .notice-banner { background: rgba(232, 93, 58, 0.06); border: 1px solid rgba(232, 93, 58, 0.28); border-radius: var(--radius); padding: 14px 18px; margin-bottom: 24px; font-size: 0.86rem; line-height: 1.7; color: var(--text-primary); }
+    [data-theme="dark"] .notice-banner { background: rgba(255, 111, 74, 0.09); border-color: rgba(255, 111, 74, 0.35); }
+    .notice-banner strong { color: var(--accent); }
+
+    .rule-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 28px; }
+    .rule-chip { background: var(--bg-card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .rule-chip .rc-k { font-size: 0.75rem; color: var(--text-muted); margin-bottom: 4px; }
+    .rule-chip .rc-v { font-size: 0.96rem; font-weight: 800; color: var(--text-primary); }
+
+    .wh-dashboard { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; margin-bottom: 36px; }
+    .etf-card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); padding: 22px; box-shadow: var(--shadow-md); position: relative; overflow: hidden; display: flex; flex-direction: column; }
+    .etf-card::before { content: ''; position: absolute; top: 0; left: 0; width: 4px; height: 100%; background: var(--accent); }
+    .card-buy::before { background: #07c160; }
+    .card-near::before { background: #f5a623; }
+    .card-sell::before { background: #e03c3c; }
+
+    .wh-signal-title { font-size: 1.05rem; font-weight: 800; color: var(--text-primary); margin-bottom: 14px; display: flex; align-items: center; justify-content: space-between; }
+    .wh-signal-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; max-height: 360px; overflow-y: auto; }
+    .wh-signal-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--bg-primary); border: 1px solid var(--border); border-radius: 8px; gap: 10px; }
+    .wh-signal-item.empty-signal { justify-content: center; color: var(--text-muted); font-size: 0.88rem; padding: 20px; }
+    .wh-stock-info { display: flex; flex-direction: column; }
+    .wh-stock-name { font-weight: 700; color: var(--text-primary); font-size: 0.98rem; }
+    .wh-stock-code { font-size: 0.75rem; color: var(--text-muted); }
+    .wh-stock-target { text-align: right; font-weight: 800; color: var(--accent); font-size: 1.02rem; }
+    .wh-stock-gap { font-size: 0.78rem; color: #07c160; text-align: right; }
+
+    .rankings-panel { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-md); overflow: hidden; margin-bottom: 28px; }
+    .panel-header { padding: 18px 22px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px; background: rgba(0,0,0,0.02); }
+    [data-theme="dark"] .panel-header { background: rgba(255,255,255,0.02); }
+    .panel-title { font-size: 1.15rem; font-weight: 800; color: var(--text-primary); display: flex; align-items: center; gap: 8px; margin: 0; }
+    .panel-meta { font-size: 0.82rem; color: var(--text-muted); }
+
+    .filter-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 14px 22px; border-bottom: 1px solid var(--border); background: var(--bg-primary); }
+    .tier-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tier-pill { border: 1px solid var(--border); background: var(--bg-card); color: var(--text-secondary); padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all var(--transition); }
+    .tier-pill:hover { border-color: var(--accent); color: var(--accent); }
+    .tier-pill.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .stock-search { padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-card); color: var(--text-primary); font-size: 0.84rem; min-width: 210px; outline: none; }
+    .stock-search:focus { border-color: var(--accent); }
+
+    .table-container { overflow-x: auto; width: 100%; }
+    .rank-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 0.87rem; }
+    .rank-table th { background: var(--bg-primary); padding: 12px 14px; font-weight: 600; color: var(--text-secondary); border-bottom: 1px solid var(--border); font-size: 0.79rem; white-space: nowrap; }
+    .rank-table td { padding: 12px 14px; border-bottom: 1px solid var(--border); color: var(--text-primary); vertical-align: middle; white-space: nowrap; }
+    .rank-table tbody tr:hover { background: rgba(232, 93, 58, 0.03); }
+
+    .sub-ratio { display: block; font-size: 0.72rem; color: var(--text-muted); font-weight: 500; margin-top: 2px; }
+    .mini-tag { display: inline-block; font-size: 0.7rem; padding: 1px 6px; border-radius: 4px; margin-left: 4px; font-weight: 600; vertical-align: middle; }
+    .tag-low { background: rgba(232, 93, 58, 0.12); color: var(--accent); }
+    .tag-mid { background: rgba(59, 130, 246, 0.12); color: #3b82f6; }
+    .tag-high { background: rgba(7, 193, 96, 0.12); color: #07c160; }
+    .tag-watch { background: rgba(245, 166, 35, 0.18); color: #d97706; }
+
+    .status-badge { padding: 4px 8px; border-radius: 4px; font-size: 0.78rem; font-weight: 600; }
+    .status-normal { background: rgba(136, 136, 160, 0.1); color: var(--text-secondary); }
+    .status-near { background: rgba(245, 166, 35, 0.15); color: #f5a623; }
+    .status-buy { background: rgba(7, 193, 96, 0.15); color: #07c160; }
+    .status-sell { background: rgba(224, 60, 60, 0.15); color: #e03c3c; }
+
+    .panel-date-picker { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .custom-date-picker { padding: 6px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-card); color: var(--text-primary); font-size: 0.85rem; font-family: inherit; outline: none; cursor: pointer; }
+    .reset-date-btn { padding: 6px 12px; border: 1px solid var(--accent); border-radius: 6px; background: transparent; color: var(--accent); font-size: 0.85rem; font-weight: 600; cursor: pointer; display: none; }
+    .reset-date-btn:hover { background: var(--accent); color: #fff; }
+
+    .excluded-box { background: var(--bg-card); border: 1px dashed var(--border); border-radius: var(--radius); padding: 16px 20px; font-size: 0.84rem; color: var(--text-secondary); line-height: 1.7; }
+    .excluded-box h3 { margin: 0 0 8px; font-size: 0.94rem; color: var(--text-primary); }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <nav class="nav-inner">
+      <a href="index.html" class="site-logo">
+        <span class="logo-icon">🏇</span>科技马前卒
+      </a>
+      <div class="nav-right">
+        <ul class="nav-links" id="navLinks">
+          <li><a href="index.html">首页</a></li>
+          <li><a href="etf.html">ETF 动量</a></li>
+          <li><a href="whitehorse.html">白马股均线</a></li>
+          <li><a href="whitehorse_rolling.html" class="nav-active">白马滚动</a></li>
+          <li><a href="us_stock.html">美股监控</a></li>
+          <li><a href="t_trade.html">做T监控</a></li>
+          <li><a href="style_rotation.html">创红轮动</a></li>
+          <li><a href="writing.html">写作台</a></li>
+          <li><a href="index.html#articles">文章</a></li>
+          <li><a href="index.html#about">关于</a></li>
+        </ul>
+        <button class="theme-toggle" id="themeToggle" aria-label="切换主题">🌙</button>
+        <button class="menu-toggle" id="menuToggle" aria-label="菜单"><span></span><span></span><span></span></button>
+      </div>
+    </nav>
+  </header>
+
+  <main class="etf-container">
+    <div class="etf-hero">
+      <div class="hero-badge">方案 A · 零前视滚动分位自适应监控</div>
+      <h1 class="etf-hero-title">白马股 MA120 滚动分位轮动</h1>
+      <p class="etf-hero-subtitle">38 只结构宽池 · 每日按过去 625 个交易日 (2.5 年) 几何复权 `价/MA120` 滚动 P05 / P03 / P95 动态算出专属买卖点，叠加 MA5 企稳确认与单档 8% 仓位纪律。</p>
+      <div class="version-switch">
+        <a href="whitehorse.html" class="switch-pill">🏇 切换至老版：三类固定 MA120 分层策略 (35只)</a>
+        <span class="switch-pill active">🔄 当前：滚动分位自适应宽池 (38只 · 零前视)</span>
+      </div>
+    </div>
+
+    <div class="notice-banner" id="positioningBanner">
+      <strong>⚠️ 策略定位声明：</strong>本策略在 8.5 年完整周期未跑赢等权买入持有（全期 +11.01% vs 持有 +12.01%，但全期最大回撤 -19.1% 低于持有 -22.7%、Calmar 0.577 > 0.529；严格 OOS 2023–2026 年化 +18.51% vs 持有 +16.44%，回撤 -14.0%）。真实定位是 <strong>「≤85% 均仓（留约 20%~25% 现金缓冲）+ 每年 10~15 次低频纪律低吸高抛 + 宽池轮动补位」</strong>，而非持续超额 Alpha。
+    </div>
+
+    <div class="rule-strip">
+      <div class="rule-chip"><div class="rc-k">动态买点1 / 买点2</div><div class="rc-v">滚动 P05 / P03</div></div>
+      <div class="rule-chip"><div class="rc-k">动态止盈卖点</div><div class="rc-v">滚动 P95 (近625日)</div></div>
+      <div class="rule-chip"><div class="rc-k">右侧企稳门槛</div><div class="rc-v">收盘价 &gt; MA5</div></div>
+      <div class="rule-chip"><div class="rc-k">单档建议仓位</div><div class="rc-v">8% / 档 (满仓 16%)</div></div>
+      <div class="rule-chip"><div class="rc-k">股票池规模</div><div class="rc-v">38 只结构宽池</div></div>
+    </div>
+
+    <div style="display:flex; justify-content: space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom: 22px;">
+      <div class="panel-meta" id="updateTime">正在同步最新滚动分位数据...</div>
+      <div class="panel-date-picker">
+        <label for="historyDateInput" style="font-size: 0.82rem; color: var(--text-secondary); font-weight: 600;">历史快照：</label>
+        <input type="date" id="historyDateInput" class="custom-date-picker">
+        <button id="btnResetDate" class="reset-date-btn">返回今日</button>
+      </div>
+    </div>
+
+    <div class="wh-dashboard">
+      <div class="etf-card card-buy">
+        <div class="wh-signal-title"><span>🟢 触发买入 (破P05/P03 且站上MA5)</span><span id="count-buy" style="background:#07c160;color:#fff;padding:2px 8px;border-radius:12px;font-size:0.8rem;">0</span></div>
+        <ul class="wh-signal-list" id="list-buy"><li class="wh-signal-item empty-signal">暂无信号</li></ul>
+      </div>
+      <div class="etf-card card-near">
+        <div class="wh-signal-title"><span>📉 即将到位 / 破位待稳</span><span id="count-near" style="background:#f5a623;color:#fff;padding:2px 8px;border-radius:12px;font-size:0.8rem;">0</span></div>
+        <ul class="wh-signal-list" id="list-near"><li class="wh-signal-item empty-signal">暂无信号</li></ul>
+      </div>
+      <div class="etf-card card-sell">
+        <div class="wh-signal-title"><span>🚨 触发卖出 (突破滚动 P95)</span><span id="count-sell" style="background:#e03c3c;color:#fff;padding:2px 8px;border-radius:12px;font-size:0.8rem;">0</span></div>
+        <ul class="wh-signal-list" id="list-sell"><li class="wh-signal-item empty-signal">暂无信号</li></ul>
+      </div>
+    </div>
+
+    <div class="rankings-panel">
+      <div class="panel-header">
+        <h2 class="panel-title">📋 38 只结构宽池实时滚动分位总表 <span id="tableCountMeta" style="font-size:0.8rem;color:var(--text-muted);font-weight:normal;">(按距买点1空间升序)</span></h2>
+        <span class="panel-meta">买1/买2/卖点下方小字为该股当日实时 `×MA120` 动态分位系数</span>
+      </div>
+      <div class="filter-toolbar">
+        <div class="tier-pills" id="tierPills">
+          <button class="tier-pill active" data-filter="all">全部 38 只</button>
+          <button class="tier-pill" data-filter="signal">仅看信号/预警</button>
+          <button class="tier-pill" data-filter="高价/低波">高价/低波 (≥0.95)</button>
+          <button class="tier-pill" data-filter="中价/中波">中价/中波 (0.90~0.95)</button>
+          <button class="tier-pill" data-filter="低价/高波">低价/高波 (&lt;0.90)</button>
+          <button class="tier-pill" data-filter="watch">保留观察</button>
+        </div>
+        <input type="text" id="stockSearchInput" class="stock-search" placeholder="🔍 搜索代码 / 名称 / 行业..." aria-label="搜索股票">
+      </div>
+      <div class="table-container">
+        <table class="rank-table">
+          <thead>
+            <tr>
+              <th>代码</th>
+              <th>名称 / 波动标签</th>
+              <th style="text-align:right">当前价</th>
+              <th style="text-align:right">今日涨跌</th>
+              <th style="text-align:right">股息率</th>
+              <th style="text-align:right">价/MA120</th>
+              <th style="text-align:right">距买1空间</th>
+              <th style="text-align:right">买点1 (P05)</th>
+              <th style="text-align:right">买点2 (P03)</th>
+              <th style="text-align:right">MA120</th>
+              <th style="text-align:right">MA5</th>
+              <th style="text-align:right">卖点 (P95)</th>
+              <th style="text-align:center">状态</th>
+            </tr>
+          </thead>
+          <tbody id="table-rolling"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="excluded-box" id="excludedBox">
+      <h3>🚫 结构性排雷清单（已从 40 股候选池剔除，严禁按前 4 年单股业绩筛池）</h3>
+      <div id="excludedList">加载中...</div>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand"><span class="logo-icon">🏇</span><span>科技马前卒</span></div>
+      <ul class="footer-links">
+        <li><a href="index.html">首页</a></li>
+        <li><a href="etf.html">ETF 动量</a></li>
+        <li><a href="whitehorse.html">白马股均线</a></li>
+        <li><a href="whitehorse_rolling.html">白马滚动</a></li>
+        <li><a href="us_stock.html">美股监控</a></li>
+        <li><a href="t_trade.html">做T监控</a></li>
+        <li><a href="style_rotation.html">创红轮动</a></li>
+      </ul>
+      <p class="footer-copy">&copy; 2026 科技马前卒</p>
+    </div>
+  </footer>
+
+  <script src="js/main.js?v=3"></script>
+  <script src="js/whitehorse_rolling.js?v=1"></script>
+</body>
+</html>

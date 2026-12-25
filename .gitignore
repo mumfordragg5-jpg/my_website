@@ -17,3 +17,5 @@ writer-station/selftest.txt
 *.db-journal
 wx_token.json
 .env
+whitehorse_lab/
+
